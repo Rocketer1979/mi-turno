@@ -421,9 +421,10 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       <div class="big num-f" id="hero-neto">0,00 €</div>
       <div class="row num-f">
         <span>Bruto <b id="hero-bruto">0 €</b></span>
-        <span>Extras <b id="hero-extras">0 €</b></span>
+        <span><span id="hero-extras-k">Extras</span> <b id="hero-extras">0 €</b></span>
         <span>Horas <b id="hero-horas">0</b></span>
       </div>
+      <div class="row hidden" id="hero-next" style="margin-top:6px;opacity:.75;font-size:.76rem"></div>
       <div class="badge hidden" id="hero-warn"></div>
     </div>
 
@@ -719,6 +720,15 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       <p class="note" style="margin-top:0">Las horas extra se apuntan en cada día del calendario.</p>
     </div>
 
+    <div class="section-title">Cuándo se cobra cada cosa</div>
+    <div class="card">
+      <p class="sub" style="margin-bottom:0">Activado = se cobra <b>a mes vencido</b>: lo que generas en octubre llega en la nómina de noviembre. El salario fijo siempre es del mismo mes.</p>
+      <div class="togglerow"><span>Pluses (nocturnidad, sábados, domingos, festivos)</span><label class="switch"><input type="checkbox" id="dl-pluses"><span class="slider"></span></label></div>
+      <div class="togglerow"><span>Horas extra</span><label class="switch"><input type="checkbox" id="dl-extra"><span class="slider"></span></label></div>
+      <div class="togglerow"><span>Progresivas</span><label class="switch"><input type="checkbox" id="dl-prog"><span class="slider"></span></label></div>
+      <div class="togglerow" style="padding-bottom:0"><span>Incentivo</span><label class="switch"><input type="checkbox" id="dl-incent"><span class="slider"></span></label></div>
+    </div>
+
     <div class="section-title">Retenciones</div>
     <div class="card">
       <div class="row2">
@@ -925,7 +935,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.12";
+const VERSION="3.13";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -966,7 +976,9 @@ function defCfg(){return {
     {id:"finde",name:"Plus fin de semana",unit:"h",amount:2,days:[6,0],fest:false,shifts:["M","T","N"]},
     {id:"fest",name:"Plus festivo",unit:"h",amount:3,days:[],fest:true,shifts:["M","T","N"]}],
   prog:{enabled:true,name:"Turnos progresivos",prices:[225,230,235,240,250,260,270,280,290,300]},
-  festNac:true };}
+  festNac:true,
+  // qué se cobra a mes vencido (en la nómina del mes siguiente al de los turnos)
+  delay:{pluses:true,extra:true,prog:false,incent:false} };}
 
 // ---- State ----
 let data=load();
@@ -997,6 +1009,7 @@ function normalize(d){
   if(d.cfg&&d.cfg.incentMode===undefined) d.cfg.incentMode=d.cfg.incentivoEst?"fixed":"h";
   d.cfg={...dc,...(d.cfg||{})};
   d.cfg.prog={...dc.prog,...(d.cfg.prog||{})};
+  d.cfg.delay={...dc.delay,...(d.cfg.delay||{})};
   if(!Array.isArray(d.cfg.pluses)) d.cfg.pluses=dc.pluses;
   if(!Array.isArray(d.cfg.conceptos)) d.cfg.conceptos=[];
   if(!Array.isArray(d.cfg.prog.prices)) d.cfg.prog.prices=dc.prog.prices;
@@ -1092,26 +1105,36 @@ function aggregate(from,to){
   }
   return a;
 }
+// La nómina del mes (y,m): el fijo es de ese mes; los conceptos "a mes vencido" salen de los turnos del mes anterior
 function computeMonth(y,m,incentivoOverride){
-  const c=data.cfg, a=aggregate(new Date(y,m,1),new Date(y,m+1,0));
+  const c=data.cfg, d=c.delay, a=aggregate(new Date(y,m,1),new Date(y,m+1,0));
+  const anyDelay=d.pluses||d.extra||d.prog||d.incent;
+  const p=anyDelay?aggregate(new Date(y,m-1,1),new Date(y,m,0)):a; // mes anterior (enero → diciembre del año antes)
+  const prev=new Date(y,m-1,1), prevM=prev.getMonth(), prevY=prev.getFullYear();
+  const plusSrc=d.pluses?p:a, extraSrc=d.extra?p:a, progSrc=d.prog?p:a, incSrc=d.incent?p:a;
   const base=c.payMode==="hourly"?(c.hourly||0)*Math.max(0,a.hours-a.lessH):(c.fijoMes||0);
   const conc=c.conceptos.reduce((s,x)=>s+(x.amount||0),0);
   const prorrata=c.prorrata||0;
   // incentivo: según las horas o días trabajados del calendario, o fijo; si se da el del recibo, manda ese
-  const incHours=Math.max(0,a.hours-a.lessH);
-  const incCalc=c.incentMode==="h"?(c.incentRate||0)*incHours:c.incentMode==="d"?(c.incentRate||0)*a.dias:(c.incentivoEst||0);
+  const incHours=Math.max(0,incSrc.hours-incSrc.lessH), incDias=incSrc.dias;
+  const incCalc=c.incentMode==="h"?(c.incentRate||0)*incHours:c.incentMode==="d"?(c.incentRate||0)*incDias:(c.incentivoEst||0);
   const incentivo=(incentivoOverride!=null)?incentivoOverride:incCalc;
-  const extraB=(c.extraPrice||0)*a.extraH;
-  const brutoTotal=base+conc+prorrata+incentivo+a.plus+extraB+a.progB;
+  const extraH=extraSrc.extraH, extraB=(c.extraPrice||0)*extraH;
+  const plus=plusSrc.plus, progB=progSrc.progB;
+  const brutoTotal=base+conc+prorrata+incentivo+plus+extraB+progB;
   // Si la prorrata se cobra en las pagas extra, no entra en el IRPF del mes ni en el líquido
   const fuera=c.prorrataExtra?prorrata:0;
   const baseIrpf=brutoTotal-fuera;
   const ss=brutoTotal*((c.ss||0)/100);
   const irpf=baseIrpf*((c.irpf||0)/100);
   const neto=baseIrpf-ss-irpf;
-  return {base,conc,prorrata,fuera,incentivo,incHours,extraB,plusBy:a.plusBy,progB:a.progB,brutoTotal,ss,irpf,neto,
-    extras:a.plus+extraB+a.progB,stats:a};
+  // lo que este mes genera para la nómina siguiente (solo los conceptos a mes vencido)
+  const nextGen=(d.pluses?a.plus:0)+(d.extra?(c.extraPrice||0)*a.extraH:0)+(d.prog?a.progB:0);
+  return {base,conc,prorrata,fuera,incentivo,incHours,incDias,extraH,extraB,plusBy:plusSrc.plusBy,progB,progN:progSrc.prog,brutoTotal,ss,irpf,neto,
+    extras:plus+extraB+progB,stats:a,prev:p,prevM,prevY,anyDelay,nextGen,paidNights:plusSrc.noches};
 }
+// "de octubre" o "de este mes" según si el concepto se cobra a mes vencido
+function srcLabel(r,delayed){return delayed?`turnos de ${MONTHS[r.prevM]}`:"turnos de este mes";}
 function pendingPluses(){return data.cfg.pluses.filter(p=>p.amount==null);}
 function pendingNames(){
   const n=pendingPluses().map(p=>p.name);
@@ -1120,8 +1143,9 @@ function pendingNames(){
 }
 function incentDesc(r){
   const c=data.cfg, rate=c.incentRate==null?"sin precio":eur(c.incentRate);
-  if(c.incentMode==="h") return `${fmtH(r.incHours)} trabajadas × ${rate}`;
-  if(c.incentMode==="d") return `${r.stats.dias} días trabajados × ${rate}`;
+  const src=c.delay.incent?` en ${MONTHS[r.prevM]}`:"";
+  if(c.incentMode==="h") return `${fmtH(r.incHours)} trabajadas${src} × ${rate}`;
+  if(c.incentMode==="d") return `${r.incDias} días trabajados${src} × ${rate}`;
   return "importe fijo estimado";
 }
 
@@ -1258,6 +1282,9 @@ function renderSummary(){
   $("hero-neto").textContent=eur(r.neto);
   $("hero-bruto").textContent=eur(r.brutoTotal,0);
   $("hero-extras").textContent=eur(r.extras,0);
+  $("hero-extras-k").textContent=data.cfg.delay.pluses?`Extras de ${MONTHS[r.prevM]}`:"Extras";
+  $("hero-next").classList.toggle("hidden",!(r.anyDelay&&r.nextGen));
+  if(r.anyDelay&&r.nextGen) $("hero-next").textContent=`Este mes generas ${eur(r.nextGen,0)} de extras → nómina de ${MONTHS[(m+1)%12]}`;
   $("hero-horas").textContent=(s.hours+s.extraH-s.lessH).toLocaleString("es-ES",{maximumFractionDigits:1});
   const pend=pendingNames();
   $("hero-warn").classList.toggle("hidden",!pend.length);
@@ -1510,16 +1537,19 @@ function renderCalc(){
   c.conceptos.forEach(x=>rows.push(["l",esc(x.name)||"Concepto","fijo mensual",x.amount||0]));
   if(r.prorrata) rows.push(["l","Prorrata pagas extra",c.prorrataExtra?"se cobra en las pagas extra":"se cobra cada mes",r.prorrata]);
   rows.push(["l","Incentivo",incentDesc(r),r.incentivo]);
-  c.pluses.forEach(p=>rows.push(["l",esc(p.name),esc(plusDesc(p)),r.plusBy[p.id]||0]));
-  if(s.extraH||c.extraPrice) rows.push(["l","Horas extra",`${fmtH(s.extraH)} × ${c.extraPrice==null?"sin precio":eur(c.extraPrice)}`,r.extraB]);
-  if(c.prog.enabled) rows.push(["l",esc(c.prog.name),`${s.prog} ${s.prog===1?"turno":"turnos"} este mes`,r.progB]);
+  if(c.delay.pluses&&c.pluses.length) rows.push(["h",`Pluses de ${MONTHS[r.prevM]} (mes vencido)`]);
+  c.pluses.forEach(p=>rows.push(["l",esc(p.name),esc(plusDesc(p))+(c.delay.pluses?"":" · turnos de este mes"),r.plusBy[p.id]||0]));
+  if(r.extraH||c.extraPrice) rows.push(["l","Horas extra",`${fmtH(r.extraH)} × ${c.extraPrice==null?"sin precio":eur(c.extraPrice)} · ${srcLabel(r,c.delay.extra)}`,r.extraB]);
+  if(c.prog.enabled) rows.push(["l",esc(c.prog.name),`${r.progN} ${r.progN===1?"turno":"turnos"} · ${srcLabel(r,c.delay.prog)}`,r.progB]);
   rows.push(["t","Bruto total","",r.brutoTotal],["h","Deducciones"],
     ["n","Seguridad Social",`${pct(c.ss)} sobre el bruto`,-r.ss],
     ["n","IRPF",`${pct(c.irpf)} sobre la remuneración`,-r.irpf]);
   if(r.fuera) rows.push(["n","Prorrata","se cobra en las pagas extra",-r.fuera]);
   rows.push(["g","Neto en mano","estimado",r.neto]);
+  if(r.anyDelay&&r.nextGen) rows.push(["i",`Los extras que generas en ${MONTHS[m]} (${eur(r.nextGen)}) se cobrarán en la nómina de ${MONTHS[(m+1)%12]}.`]);
   $("calc-brk").innerHTML=rows.map(([t,lab,note,val])=>{
     if(t==="h") return `<div class="head">${lab}</div>`;
+    if(t==="i") return `<p class="note" style="margin:10px 2px 0">ℹ ${lab}</p>`;
     const cls={l:"",t:" total",n:" neg",g:" total grand"}[t];
     return `<div class="line${cls}"><span class="lab">${lab}${note?`<small>${note}</small>`:""}</span><span class="val">${eur(val)}</span></div>`;
   }).join("");
@@ -1558,8 +1588,10 @@ $("n-mes").onchange=loadNomina;
 $("doCompare").onclick=()=>{buzz(12);runCompare(true);};
 function judge(r,rec){
   const probs=[];
-  if(rec.noches!=null && rec.noches!==r.stats.noches)
-    probs.push({g:false,t:`Noches: tienes <b>${r.stats.noches}</b> marcadas en el calendario y la nómina paga <b>${rec.noches}</b>. Revisa si falta alguna o si cayó en otro mes de cobro.`});
+  if(rec.noches!=null && rec.noches!==r.paidNights){
+    const donde=data.cfg.delay.pluses?`en ${MONTHS[r.prevM]} (se pagan a mes vencido)`:"este mes";
+    probs.push({g:false,t:`Noches: tienes <b>${r.paidNights}</b> marcadas ${donde} y la nómina paga <b>${rec.noches}</b>. Revisa si falta alguna en el calendario.`});
+  }
   let devDiff=null;
   if(rec.dev!=null){
     devDiff=rec.dev-r.brutoTotal;
@@ -1590,12 +1622,12 @@ function runCompare(store){
   html+=`</table>`;
   // con el incentivo del recibo y los turnos del calendario sacamos el precio real por hora / día
   let rateH=null, rateD=null;
-  if(rec.incent!=null&&r.stats.dias){
+  if(rec.incent!=null&&r.incDias){
     rateH=r.incHours?Math.round(rec.incent/r.incHours*10000)/10000:null;
-    rateD=Math.round(rec.incent/r.stats.dias*100)/100;
+    rateD=Math.round(rec.incent/r.incDias*100)/100;
     html+=`<div class="warnbox" style="color:var(--ink);border-color:var(--line);background:var(--surface2);margin-top:12px">
       <b>Tu incentivo real:</b> ${eur(rec.incent)} entre ${fmtH(r.incHours)} trabajadas = <b>${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4})+" €/h":"—"}</b>
-      (${eur(rateD)} por día, ${r.stats.dias} días).
+      (${eur(rateD)} por día, ${r.incDias} días${data.cfg.delay.incent?` de ${MONTHS[r.prevM]}`:""}).
       <button class="btn sec" id="useRateH" style="margin-top:8px">Usar ${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4}):"—"} €/h para calcular</button>
       <p class="note" style="margin:8px 0 0">Si tu empresa paga el incentivo con un mes de retraso, compara con el recibo del mes siguiente al de los turnos.</p></div>`;
   }
@@ -1665,7 +1697,7 @@ function renderStats(){
   html+=`<div class="line total"><span class="lab">Total extras</span><span class="val">${eur(a.plus+extraB+a.progB)}</span></div>`;
   if(stR!=="c"){
     let neto=0,bruto=0,n=0;
-    for(let m=(stR==="m"?stM:0);m<=(stR==="m"?stM:11);m++){const r=computeMonth(stY,m);if(r.stats.dias){neto+=r.neto;bruto+=r.brutoTotal;n++;}}
+    for(let m=(stR==="m"?stM:0);m<=(stR==="m"?stM:11);m++){const r=computeMonth(stY,m);if(r.stats.dias||r.extras){neto+=r.neto;bruto+=r.brutoTotal;n++;}}
     if(n){
       html+=`<div class="line"><span class="lab">Bruto estimado${stR==="y"?`<small>${n} ${n===1?"mes":"meses"} con turnos</small>`:""}</span><span class="val">${eur(bruto)}</span></div>`;
       html+=`<div class="line total grand"><span class="lab">Neto estimado</span><span class="val">${eur(neto)}</span></div>`;
@@ -1804,6 +1836,7 @@ function renderSalario(){
   bindNum("c-prorrata",()=>c.prorrata,v=>c.prorrata=v);
   bindCheck("c-prorrataExtra",()=>c.prorrataExtra,v=>c.prorrataExtra=v);
   bindNum("c-extra",()=>c.extraPrice,v=>c.extraPrice=v);
+  ["pluses","extra","prog","incent"].forEach(k=>bindCheck("dl-"+k,()=>c.delay[k],v=>c.delay[k]=v));
   bindNum("c-ss",()=>c.ss,v=>c.ss=v);
   bindNum("c-irpf",()=>c.irpf,v=>c.irpf=v);
   renderConc();

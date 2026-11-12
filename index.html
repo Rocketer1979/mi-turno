@@ -617,6 +617,10 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
         <button data-th="light">Claro</button>
         <button data-th="dark">Oscuro</button>
       </div>
+      <div class="togglerow" style="margin-top:14px;padding-bottom:0">
+        <span>Ocultar las cantidades al abrir la app<small>Salen como •••• €; toca el ojo de arriba para verlas</small></span>
+        <label class="switch"><input type="checkbox" id="hideOnOpen"><span class="slider"></span></label>
+      </div>
     </div>
 
     <div class="section-title">Tus datos</div>
@@ -935,7 +939,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.13";
+const VERSION="3.14";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1017,7 +1021,7 @@ function normalize(d){
   d.days=d.days||{}; d.nominas=d.nominas||{};
   d.progDone=d.progDone||{}; // progresivas hechas antes de usar la app, por año (personal, no va en la plantilla)
   d.profile={name:"",company:"",...(d.profile||{})};
-  d.prefs={theme:"auto",onboarded:false,pattern:[],rev:0,...(d.prefs||{})};
+  d.prefs={theme:"auto",onboarded:false,pattern:[],rev:0,hideOnOpen:true,...(d.prefs||{})};
   // 3.3: quien tenía el incentivo por hora sin precio recibe una vez el precio base de la empresa
   if(d.prefs.rev<1){ if(d.cfg.incentMode==="h"&&d.cfg.incentRate==null) d.cfg.incentRate=dc.incentRate; d.prefs.rev=1; }
   // 3.7: los turnos de mañana, tarde y noche reciben su imagen de fondo
@@ -2104,7 +2108,12 @@ function toast(msg){
 
 // ---- Init ----
 $("ver").textContent=VERSION;
+// por privacidad, la app se abre con las cantidades ocultas (salvo que se desactive en Ajustes)
+if(data.prefs.hideOnOpen) data.prefs.hide=true;
 applyTheme(); applyHide();
+$("hideOnOpen").checked=!!data.prefs.hideOnOpen;
+$("hideOnOpen").onchange=e=>{data.prefs.hideOnOpen=e.target.checked;save();buzz();
+  toast(e.target.checked?"Las cantidades saldrán ocultas al abrir":"Las cantidades saldrán visibles al abrir");};
 go("cal");
 maybeWelcome();
 </script>

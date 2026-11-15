@@ -716,6 +716,14 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       <div class="seg" id="incMode"><button data-m="h">Por hora</button><button data-m="d">Por día</button><button data-m="fixed">Fijo</button></div>
       <label class="field"><span class="lab" id="inc-lab"></span><div class="inp"><input id="c-incent" type="number" inputmode="decimal" step="any"><span class="unit" id="inc-unit">€</span></div></label>
       <p class="note" id="inc-note" style="margin-top:0"></p>
+      <div id="inc-days-wrap">
+        <span class="lab" style="margin-top:10px">Qué días cuentan</span>
+        <div class="chipsel" id="inc-days"></div>
+        <div class="togglerow" style="padding-bottom:0">
+          <span>Las progresivas no cuentan<small>Los turnos marcados como progresiva no suman horas de incentivo</small></span>
+          <label class="switch"><input type="checkbox" id="inc-noprog"><span class="slider"></span></label>
+        </div>
+      </div>
     </div>
 
     <div class="section-title">Pagas extra</div>
@@ -961,7 +969,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.15";
+const VERSION="3.16";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -998,6 +1006,7 @@ function defShifts(h=8){return [
 function defCfg(){return {
   payMode:"fixed", fijoMes:1500, hourly:null,
   incentMode:"h", incentRate:2.76, incentivoEst:0, // incentivo: por hora trabajada, por día trabajado o fijo
+  incentDays:[1,2,3,4,5], incentNoProg:true,         // qué días cuentan para el incentivo (WYS: de lunes a viernes, sin progresivas)
   prorrata:250, prorrataExtra:true, conceptos:[],
   ss:6.5, irpf:15, extraPrice:15,
   pluses:[
@@ -1007,7 +1016,7 @@ function defCfg(){return {
   prog:{enabled:true,name:"Turnos progresivos",prices:[225,230,235,240,250,260,270,280,290,300]},
   festNac:true,
   // qué se cobra a mes vencido (en la nómina del mes siguiente al de los turnos)
-  delay:{pluses:true,extra:true,prog:false,incent:false},
+  delay:{pluses:true,extra:true,prog:true,incent:false},
   // pagas extra: importe vacío = automático (prorrata × 6)
   pagas:[{id:"pv",name:"Paga de verano",month:5,amount:null},{id:"pn",name:"Paga de Navidad",month:11,amount:null}],
   convenio:{days:null,hours:null},   // jornada anual del convenio
@@ -1060,6 +1069,9 @@ function normalize(d){
   if(d.prefs.rev<2){ d.shifts.forEach(s=>{if(s.img===undefined&&DEF_IMG[s.id])s.img=DEF_IMG[s.id];}); d.prefs.rev=2; }
   // 3.8: quien tenía las imágenes por defecto de la 3.7 pasa a las nuevas (sol, atardecer, luna)
   if(d.prefs.rev<3){ d.shifts.forEach(s=>{if(OLD_DEF_IMG[s.id]&&s.img===OLD_DEF_IMG[s.id])s.img=DEF_IMG[s.id];}); d.prefs.rev=3; }
+  // 3.16: comprobado con la nómina de octubre de WYS: las progresivas se cobran a mes vencido
+  // y el incentivo solo cuenta los turnos de lunes a viernes que no son progresivas
+  if(d.prefs.rev<4){ d.cfg.delay.prog=true; d.prefs.rev=4; }
   return d;
 }
 function load(){
@@ -1128,12 +1140,14 @@ function progNext(y){
   return {used,price:pr.length?pr[Math.min(used,pr.length-1)]:0};
 }
 function aggregate(from,to){
-  const a={dias:0,noches:0,finde:0,fest:0,prog:0,progH:0,hours:0,extraH:0,lessH:0,plus:0,plusBy:{},progB:0,byShift:{},abs:{}};
+  const a={dias:0,noches:0,finde:0,fest:0,prog:0,progH:0,incH:0,incD:0,hours:0,extraH:0,lessH:0,plus:0,plusBy:{},progB:0,byShift:{},abs:{}};
   const pm={};
   for(const dt=new Date(from);dt<=to;dt.setDate(dt.getDate()+1)){
     const y=dt.getFullYear(), k=key(y,dt.getMonth(),dt.getDate()), i=dayInfo(k);
     if(!i){ const r=data.days[k]; if(r&&!r.t&&ABS[r.a]) a.abs[r.a]=(a.abs[r.a]||0)+1; continue; }
     if(i.prog) a.progH+=i.hours;
+    // turnos que cuentan para el incentivo
+    if(data.cfg.incentDays.includes(i.dow)&&!(i.prog&&data.cfg.incentNoProg)){ a.incH+=Math.max(0,i.hours-i.lessH); a.incD++; }
     a.dias++; if(i.s.night)a.noches++; if(i.dow===0||i.dow===6)a.finde++; if(i.fest)a.fest++;
     a.hours+=i.hours; a.extraH+=i.extraH; a.lessH+=i.lessH; a.plus+=i.plus;
     for(const p in i.plusBy) a.plusBy[p]=(a.plusBy[p]||0)+i.plusBy[p];
@@ -1167,7 +1181,7 @@ function computeMonth(y,m,incentivoOverride){
   const conc=c.conceptos.reduce((s,x)=>s+(x.amount||0),0);
   const prorrata=c.prorrata||0;
   // incentivo: según las horas o días trabajados del calendario, o fijo; si se da el del recibo, manda ese
-  const incHours=Math.max(0,incSrc.hours-incSrc.lessH), incDias=incSrc.dias;
+  const incHours=incSrc.incH, incDias=incSrc.incD;
   const incCalc=c.incentMode==="h"?(c.incentRate||0)*incHours:c.incentMode==="d"?(c.incentRate||0)*incDias:(c.incentivoEst||0);
   const incentivo=(incentivoOverride!=null)?incentivoOverride:incCalc;
   const extraH=extraSrc.extraH, extraB=(c.extraPrice||0)*extraH;
@@ -1194,11 +1208,18 @@ function pendingNames(){
   if(data.cfg.incentMode!=="fixed"&&data.cfg.incentRate==null) n.unshift("Incentivo");
   return n;
 }
+function incentDaysTxt(c){
+  const d=DOW_ORDER.filter(x=>c.incentDays.includes(x));
+  if(d.join()==="1,2,3,4,5") return "de lunes a viernes";
+  if(d.join()==="1,2,3,4,5,6") return "de lunes a sábado";
+  return d.map(x=>DOW_S[x]).join(" ")||"ningún día";
+}
 function incentDesc(r){
   const c=r.c, rate=c.incentRate==null?"sin precio":eur(c.incentRate);
   const src=c.delay.incent?` en ${MONTHS[r.prevM]}`:"";
-  if(c.incentMode==="h") return `${fmtH(r.incHours)} trabajadas${src} × ${rate}`;
-  if(c.incentMode==="d") return `${r.incDias} días trabajados${src} × ${rate}`;
+  const dias=c.incentDays.length===7?"":` (${incentDaysTxt(c)}${c.incentNoProg?", sin progresivas":""})`;
+  if(c.incentMode==="h") return `${fmtH(r.incHours)} trabajadas${src}${dias} × ${rate}`;
+  if(c.incentMode==="d") return `${r.incDias} días trabajados${src}${dias} × ${rate}`;
   return "importe fijo estimado";
 }
 
@@ -1928,6 +1949,12 @@ function renderSalario(){
     $("inc-note").textContent=fixed?"Si no cobras incentivo, deja 0."
       :`Se multiplica por ${m==="h"?"las horas":"los días"} que marques en el calendario. Si no sabes el precio, mete el incentivo de un recibo en Nómina → Comparar y la app te lo calcula.`;
     bindNum("c-incent",()=>fixed?c.incentivoEst:c.incentRate,v=>{if(fixed)c.incentivoEst=v;else c.incentRate=v;});
+    $("inc-days-wrap").classList.toggle("hidden",fixed);
+    $("inc-days").innerHTML=DOW_ORDER.map(d=>`<button data-d="${d}" class="${c.incentDays.includes(d)?"on":""}">${DOW_S[d]}</button>`).join("");
+    $("inc-days").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+      const d=+b.dataset.d; c.incentDays=c.incentDays.includes(d)?c.incentDays.filter(x=>x!==d):[...c.incentDays,d];
+      b.classList.toggle("on"); changed(); buzz(5);});
+    bindCheck("inc-noprog",()=>c.incentNoProg,v=>c.incentNoProg=v);
   };
   document.querySelectorAll("#incMode button").forEach(b=>b.onclick=()=>{c.incentMode=b.dataset.m;inc();changed();buzz();});
   inc();

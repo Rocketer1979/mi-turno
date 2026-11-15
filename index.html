@@ -786,6 +786,12 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
   <div class="phead"><button class="back">‹ Ajustes</button><h2>Pluses</h2><span class="saved">✓ Guardado</span></div>
   <div class="pbody">
     <p class="note">Cada plus se paga por hora o por turno, en los días y turnos que elijas. Ej.: nocturnidad = por turno, todos los días, turno de noche.<br><b>Los pluses se suman entre sí:</b> un domingo de noche cobra la nocturnidad y, además, el plus de domingo noche si lo tienes creado.</p>
+    <div class="card" style="padding-top:4px;padding-bottom:4px">
+      <div class="togglerow" style="border-top:none">
+        <span>Las progresivas no cobran pluses<small>Un sábado o una noche progresiva cobra solo el precio de la progresiva</small></span>
+        <label class="switch"><input type="checkbox" id="pl-noprog"><span class="slider"></span></label>
+      </div>
+    </div>
     <div class="card list" id="plusList"></div>
     <button class="btn" id="addPlus">+ Nuevo plus</button>
   </div>
@@ -969,7 +975,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.16";
+const VERSION="3.17";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1007,6 +1013,7 @@ function defCfg(){return {
   payMode:"fixed", fijoMes:1500, hourly:null,
   incentMode:"h", incentRate:2.76, incentivoEst:0, // incentivo: por hora trabajada, por día trabajado o fijo
   incentDays:[1,2,3,4,5], incentNoProg:true,         // qué días cuentan para el incentivo (WYS: de lunes a viernes, sin progresivas)
+  plusNoProg:true,                                     // los días progresivos no cobran pluses (solo el precio de la progresiva)
   prorrata:250, prorrataExtra:true, conceptos:[],
   ss:6.5, irpf:15, extraPrice:15,
   pluses:[
@@ -1119,7 +1126,9 @@ function dayInfo(k){
   const s=shiftById(r.t); if(!s) return null;
   const dow=parseKey(k).getDay(), fest=isFest(k), h=+s.hours||0;
   let plus=0; const plusBy={};
-  for(const p of data.cfg.pluses){
+  // un día progresivo cobra solo la progresiva, sin pluses (aunque sea sábado o noche)
+  const sinPluses=r.prog&&data.cfg.prog.enabled&&data.cfg.plusNoProg;
+  for(const p of sinPluses?[]:data.cfg.pluses){
     if(!p.shifts.includes(s.id)) continue;
     if(!(p.days.includes(dow)||(p.fest&&fest))) continue;
     const v=(p.amount||0)*(p.unit==="h"?h:1);
@@ -2082,6 +2091,7 @@ function editShift(id){
 
 function renderPluses(){
   const c=data.cfg;
+  bindCheck("pl-noprog",()=>c.plusNoProg,v=>c.plusNoProg=v);
   $("plusList").innerHTML=c.pluses.length?c.pluses.map(p=>`<button class="listbtn" data-id="${p.id}">
     <span class="ic" style="color:var(--accent);font-weight:800">€</span>
     <span class="t">${esc(p.name)}${p.amount==null?' <span style="color:var(--warn);font-size:.74rem">· sin precio</span>':""}<small>${esc(plusDesc(p))}</small></span>

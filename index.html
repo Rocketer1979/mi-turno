@@ -393,6 +393,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
   opacity:0;transition:all .25s;pointer-events:none;white-space:nowrap;}
 #toast.show{opacity:1;transform:translate(-50%,0);}
 .hidden{display:none !important;}
+html[data-mode="simple"] .pro{display:none !important;}
 </style>
 </head>
 <body>
@@ -462,7 +463,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 
   <!-- ============ NÓMINA ============ -->
   <section id="view-calc" class="hidden">
-    <div class="seg" id="paySeg">
+    <div class="seg pro" id="paySeg">
       <button data-s="est" class="on">Estimada</button>
       <button data-s="cmp">Comparar con recibo</button>
     </div>
@@ -564,6 +565,18 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       </div>
       <div id="cv-body"></div>
     </div>
+    <div class="card pro" id="st-flexcard">
+      <h2>Bolsa de flexibilidad</h2>
+      <p class="sub">Días de flexibilidad hechos (FX+) suman horas; días recuperados (FX−) las descuentan. Se marcan en el calendario.</p>
+      <div class="stats s3 num-f" id="fx-kpis" style="margin-bottom:10px"></div>
+      <div class="row2" style="grid-template-columns:1fr 1fr 1fr">
+        <label class="field" style="margin-top:0"><span class="lab">Saldo de años anteriores</span><div class="inp"><input id="fx-start" type="number" inputmode="decimal" step="0.5"><span class="unit">h</span></div></label>
+        <label class="field" style="margin-top:0"><span class="lab">Horas por día</span><div class="inp"><input id="fx-h" type="number" inputmode="decimal" step="0.5"><span class="unit">h</span></div></label>
+        <label class="field" style="margin-top:0"><span class="lab">Pago por día hecho</span><div class="inp"><input id="fx-price" type="number" inputmode="decimal" step="0.01" placeholder="0"><span class="unit">€</span></div></label>
+      </div>
+      <div id="fx-years" class="brk num-f"></div>
+      <ul class="up" id="fx-mov"></ul>
+    </div>
     <div class="card hidden" id="st-yearcard">
       <h2>Vista anual</h2>
       <p class="sub">Toca un mes para abrirlo en el calendario</p>
@@ -614,6 +627,12 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 
     <div class="section-title">Apariencia</div>
     <div class="card">
+      <span class="lab">Modo de la app</span>
+      <div class="seg" id="modeSeg">
+        <button data-md="simple">Sencillo</button>
+        <button data-md="full">Completo</button>
+      </div>
+      <p class="note" id="mode-note" style="margin:6px 2px 14px"></p>
       <span class="lab">Tamaño del texto</span>
       <div class="seg" id="fsSeg">
         <button data-fs="m" style="font-size:.84rem">Normal</button>
@@ -636,7 +655,11 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
     <div class="card list">
       <button class="listbtn" id="exportBtn">
         <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg></span>
-        <span class="t">Exportar copia de seguridad<small>Todo: turnos, tarifas y nóminas</small></span>
+        <span class="t">Exportar copia de seguridad<small id="lastExport">Todo: turnos, tarifas y nóminas</small></span>
+      </button>
+      <button class="listbtn" id="autoBkBtn">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></span>
+        <span class="t">Copias automáticas<small>Una por día en este móvil · restaurar una anterior</small></span>
       </button>
       <button class="listbtn danger" id="resetBtn">
         <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></span>
@@ -692,8 +715,8 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <div class="page" id="pg-salario">
   <div class="phead"><button class="back">‹ Ajustes</button><h2>Salario y retenciones</h2><span class="saved">✓ Guardado</span></div>
   <div class="pbody">
-    <div class="section-title">Cambios de sueldo</div>
-    <div class="card">
+    <div class="section-title pro">Cambios de sueldo</div>
+    <div class="card pro">
       <p class="sub" style="margin-bottom:0">Las cifras de esta pantalla son tu <b>sueldo actual</b>. Si te lo cambian (subida, nuevo IRPF…), pulsa el botón: los meses anteriores seguirán calculándose con el sueldo de entonces.</p>
       <div id="salHistList"></div>
       <button class="btn sec" id="salChangeBtn">Me han cambiado el sueldo</button>
@@ -703,7 +726,18 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
     <div class="card">
       <div class="seg" id="payMode"><button data-m="fixed">Sueldo fijo</button><button data-m="hourly">Por horas</button></div>
       <div id="pm-fixed">
-        <label class="field"><span class="lab">Salario fijo mensual (base + pluses fijos)</span><div class="inp"><input id="c-fijo" type="number" inputmode="decimal" step="0.01"><span class="unit">€</span></div></label>
+        <div class="seg" id="salMode" style="margin-top:10px"><button data-m="desglose">Como en el recibo</button><button data-m="total">Total del mes</button></div>
+        <div id="sm-desglose">
+          <label class="field"><span class="lab">Salario base</span><div class="inp"><input id="c-base" type="number" inputmode="decimal" step="0.01"><span class="unit">€</span></div></label>
+          <div class="row2">
+            <label class="field" style="margin-top:0"><span class="lab">Asistencia (% del base)</span><div class="inp"><input id="c-asis" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+            <label class="field" style="margin-top:0"><span class="lab">Beneficios (% del base)</span><div class="inp"><input id="c-ben" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+          </div>
+          <p class="note num-f" id="sm-note" style="margin-top:0"></p>
+        </div>
+        <div id="sm-total">
+          <label class="field"><span class="lab">Salario fijo mensual (base + pluses fijos)</span><div class="inp"><input id="c-fijo" type="number" inputmode="decimal" step="0.01"><span class="unit">€</span></div></label>
+        </div>
       </div>
       <div id="pm-hourly">
         <label class="field"><span class="lab">Precio por hora trabajada</span><div class="inp"><input id="c-hourly" type="number" inputmode="decimal" step="0.01"><span class="unit">€/h</span></div></label>
@@ -752,8 +786,8 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       <p class="note" style="margin-top:0">Las horas extra se apuntan en cada día del calendario.</p>
     </div>
 
-    <div class="section-title">Cuándo se cobra cada cosa</div>
-    <div class="card">
+    <div class="section-title pro">Cuándo se cobra cada cosa</div>
+    <div class="card pro">
       <p class="sub" style="margin-bottom:0">Activado = se cobra <b>a mes vencido</b>: lo que generas en octubre llega en la nómina de noviembre. El salario fijo siempre es del mismo mes.</p>
       <div class="togglerow"><span>Pluses (nocturnidad, sábados, domingos, festivos)</span><label class="switch"><input type="checkbox" id="dl-pluses"><span class="slider"></span></label></div>
       <div class="togglerow"><span>Horas extra</span><label class="switch"><input type="checkbox" id="dl-extra"><span class="slider"></span></label></div>
@@ -763,11 +797,14 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 
     <div class="section-title">Retenciones</div>
     <div class="card">
-      <div class="row2">
-        <label class="field"><span class="lab">Seguridad Social</span><div class="inp"><input id="c-ss" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
-        <label class="field"><span class="lab">IRPF</span><div class="inp"><input id="c-irpf" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+      <label class="field"><span class="lab">IRPF</span><div class="inp"><input id="c-irpf" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+      <span class="lab" style="margin-top:10px">Seguridad Social (como en el recibo)</span>
+      <div class="row2" style="grid-template-columns:1fr 1fr 1fr">
+        <label class="field" style="margin-top:0"><span class="lab">Cont. comunes</span><div class="inp"><input id="c-cc" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+        <label class="field" style="margin-top:0"><span class="lab">Desempleo y FP</span><div class="inp"><input id="c-dfp" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
+        <label class="field" style="margin-top:0"><span class="lab">MEI</span><div class="inp"><input id="c-mei" type="number" inputmode="decimal" step="0.01"><span class="unit">%</span></div></label>
       </div>
-      <p class="note" style="margin-top:0">Tu % de IRPF aparece en el recibo de la nómina.</p>
+      <p class="note" style="margin-top:0">Están abajo en tu recibo ("Aportación del trabajador"). En WYS: 4,70 · 1,70 · 0,15.</p>
     </div>
   </div>
 </div>
@@ -847,7 +884,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span>Calendario</button>
     <button data-v="calc"><span class="pillbg">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2h12a1 1 0 0 1 1 1v19l-3-2-3 2-3-2-3 2-3-2V3a1 1 0 0 1 1-1z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg></span>Nómina</button>
-    <button data-v="stats"><span class="pillbg">
+    <button data-v="stats" class="pro"><span class="pillbg">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Estadísticas</button>
     <button data-v="set"><span class="pillbg">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Ajustes</button>
@@ -963,6 +1000,9 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
     <h4>Bienvenido a Mi Turno</h4>
     <p>La app viene con unas tarifas de ejemplo. Revisa tu salario, tus turnos y tus pluses para que la nómina estimada sea la tuya.</p>
     <label class="field" style="text-align:left"><span class="lab">¿Cómo te llamas?</span><input id="w-name" maxlength="40" placeholder="Tu nombre" autocomplete="off"></label>
+    <span class="lab" style="text-align:left;margin-top:10px">¿Cómo quieres la app?</span>
+    <div class="seg" id="w-mode"><button data-md="simple" class="on">Sencilla</button><button data-md="full">Completa</button></div>
+    <p class="note" id="w-mode-note" style="text-align:left;margin:6px 0 0">Calendario, lo que cobras este mes y tus pluses. Puedes cambiarlo en Ajustes.</p>
     <div class="actions" style="margin-top:12px">
       <button class="btn sec" id="w-skip">Más tarde</button>
       <button class="btn" id="w-go">Configurar</button>
@@ -975,7 +1015,7 @@ nav.tabbar button.active .pillbg{background:color-mix(in srgb,var(--accent) 22%,
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.17";
+const VERSION="3.18";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1002,8 +1042,18 @@ function imgPickerHTML(id,sel,short){
     +Object.entries(IMGS).map(([k,v])=>`<button data-i="${k}" class="${sel===k?"on":""}" style="background-image:url(${v.src})" aria-label="${v.n}"></button>`).join("")+`</div>`;
 }
 // Días no trabajados (no suman horas ni pluses; se cuentan aparte)
+// bank: +1 suma horas a la bolsa de flexibilidad (día hecho), -1 las descuenta (día recuperado)
 const ABS={libre:{n:"Libre",s:"LIB",c:"#64748b"},vac:{n:"Vacaciones",s:"VAC",c:"#16a34a"},
-  flex:{n:"Flexibilidad",s:"FLX",c:"#0284c7"},baja:{n:"Baja",s:"BAJ",c:"#e11d48"}};
+  flexr:{n:"Flex. hecha",s:"FX+",c:"#0284c7",bank:1},flex:{n:"Flex. recuperada",s:"FX−",c:"#7c3aed",bank:-1},
+  baja:{n:"Baja",s:"BAJ",c:"#e11d48"}};
+// Bolsa de flexibilidad: saldo de años anteriores + días hechos − días recuperados (en horas)
+function flexStats(){
+  const h=data.cfg.flexH||8, by={}, mov=[];
+  Object.keys(data.days).sort().forEach(k=>{const r=data.days[k], ab=r&&!r.t&&ABS[r.a]; if(!ab||!ab.bank) return;
+    const y=k.slice(0,4); by[y]=by[y]||{plus:0,minus:0}; if(ab.bank>0) by[y].plus+=h; else by[y].minus+=h; mov.push([k,ab.bank*h]);});
+  const total=(data.cfg.flexStart||0)+Object.values(by).reduce((s,x)=>s+x.plus-x.minus,0);
+  return {h,by,mov,total};
+}
 function shiftImg(s){return s&&IMGS[s.img]?IMGS[s.img].src:null;}
 function defShifts(h=8){return [
   {id:"M",name:"Mañana",short:"M",color:"#f5c451",img:"sol",start:"06:00",end:"14:00",hours:h,night:false},
@@ -1011,11 +1061,15 @@ function defShifts(h=8){return [
   {id:"N",name:"Noche",short:"N",color:"#8b7cf8",img:"luna",start:"22:00",end:"06:00",hours:h,night:true}];}
 function defCfg(){return {
   payMode:"fixed", fijoMes:1500, hourly:null,
+  // sueldo fijo "como en el recibo": base + Asistencia % + Beneficios % (WYS: 10 % y 10 %), o un total
+  salMode:"desglose", salBase:1250, asisPct:10, benPct:10,
   incentMode:"h", incentRate:2.76, incentivoEst:0, // incentivo: por hora trabajada, por día trabajado o fijo
   incentDays:[1,2,3,4,5], incentNoProg:true,         // qué días cuentan para el incentivo (WYS: de lunes a viernes, sin progresivas)
   plusNoProg:true,                                     // los días progresivos no cobran pluses (solo el precio de la progresiva)
   prorrata:250, prorrataExtra:true, conceptos:[],
-  ss:6.5, irpf:15, extraPrice:15,
+  ss:6.55, irpf:15, extraPrice:15,
+  ret:{cc:4.70,dfp:1.70,mei:0.15},   // Seguridad Social por líneas, como en el recibo (cada línea se redondea)
+  flexH:8, flexStart:0, flexPrice:0,  // bolsa de flexibilidad: horas por día, saldo de años anteriores, precio por día hecho
   pluses:[
     {id:"noct",name:"Nocturnidad",unit:"turno",amount:20,days:[0,1,2,3,4,5,6],fest:false,shifts:["N"]},
     {id:"finde",name:"Plus fin de semana",unit:"h",amount:2,days:[6,0],fest:false,shifts:["M","T","N"]},
@@ -1045,7 +1099,7 @@ function migrateV1(d){
     {id:"st",name:"Plus sábado tarde",unit:"h",amount:o.st??null,days:[6],fest:false,shifts:["T"]},
     {id:"dn",name:"Plus domingo noche",unit:"h",amount:o.dn??null,days:[0],fest:false,shifts:["N"]}];
   cfg.extraPrice=null;
-  cfg.incentMode="fixed";
+  cfg.incentMode="fixed"; cfg.salMode="total";
   cfg.prog.enabled=true;
   if(Array.isArray(o.progPrices)) cfg.prog.prices=o.progPrices.slice();
   return {v:2,cfg,shifts:defShifts(o.th||8),days:d.days||{},nominas:d.nominas||{},prefs:d.prefs||{},profile:{}};
@@ -1056,6 +1110,9 @@ function normalize(d){
   const dc=defCfg();
   // quien ya tenía un incentivo fijo guardado (antes de la 3.2) lo conserva como fijo
   if(d.cfg&&d.cfg.incentMode===undefined) d.cfg.incentMode=d.cfg.incentivoEst?"fixed":"h";
+  // 3.18: quien ya tenía un sueldo total lo conserva; la Seguridad Social pasa a ir por líneas
+  if(d.cfg&&d.cfg.salMode===undefined) d.cfg.salMode="total";
+  if(d.cfg&&!d.cfg.ret) d.cfg.ret=(d.cfg.ss==null||Math.abs(d.cfg.ss-6.55)<0.001)?{cc:4.70,dfp:1.70,mei:0.15}:{cc:d.cfg.ss,dfp:0,mei:0};
   d.cfg={...dc,...(d.cfg||{})};
   d.cfg.prog={...dc.prog,...(d.cfg.prog||{})};
   d.cfg.delay={...dc.delay,...(d.cfg.delay||{})};
@@ -1069,7 +1126,7 @@ function normalize(d){
   d.days=d.days||{}; d.nominas=d.nominas||{};
   d.progDone=d.progDone||{}; // progresivas hechas antes de usar la app, por año (personal, no va en la plantilla)
   d.profile={name:"",company:"",...(d.profile||{})};
-  d.prefs={theme:"auto",onboarded:false,pattern:[],rev:0,hideOnOpen:true,...(d.prefs||{})};
+  d.prefs={theme:"auto",onboarded:false,pattern:[],rev:0,hideOnOpen:true,mode:"full",...(d.prefs||{})};
   // 3.3: quien tenía el incentivo por hora sin precio recibe una vez el precio base de la empresa
   if(d.prefs.rev<1){ if(d.cfg.incentMode==="h"&&d.cfg.incentRate==null) d.cfg.incentRate=dc.incentRate; d.prefs.rev=1; }
   // 3.7: los turnos de mañana, tarde y noche reciben su imagen de fondo
@@ -1085,7 +1142,25 @@ function load(){
   try{const raw=localStorage.getItem(STORE_KEY); if(raw) return normalize(JSON.parse(raw));}catch(e){}
   return normalize({v:2});
 }
-function save(){ try{localStorage.setItem(STORE_KEY,JSON.stringify(data));}catch(e){} }
+function save(){ try{localStorage.setItem(STORE_KEY,JSON.stringify(data));}catch(e){} autoBackup(); }
+// ---- Copia automática: una por día en el propio móvil (IndexedDB), se guardan las 14 últimas ----
+function bkOpen(){return new Promise((res,rej)=>{const r=indexedDB.open("miturno_copias",1);
+  r.onupgradeneeded=()=>r.result.createObjectStore("c"); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);});}
+let bkTimer;
+function autoBackup(){
+  clearTimeout(bkTimer);
+  bkTimer=setTimeout(async()=>{try{
+    const db=await bkOpen(), st=db.transaction("c","readwrite").objectStore("c");
+    st.put({t:Date.now(),d:JSON.stringify(data)},new Date().toISOString().slice(0,10));
+    const q=st.getAllKeys(); q.onsuccess=()=>q.result.sort().slice(0,-14).forEach(k=>st.delete(k));
+  }catch(e){}},1500);
+}
+async function bkList(){
+  const db=await bkOpen();
+  return new Promise(res=>{const out=[], cur=db.transaction("c").objectStore("c").openCursor();
+    cur.onsuccess=()=>{const c=cur.result; if(c){out.push({day:c.key,...c.value}); c.continue();} else res(out.reverse());};
+    cur.onerror=()=>res(out);});
+}
 function key(y,m,d){return `${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;}
 function parseKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d);}
 function eur(v,dec=2){if(data.prefs.hide)return "•••• €";return (v||0).toLocaleString("es-ES",{minimumFractionDigits:dec,maximumFractionDigits:dec})+" €";}
@@ -1167,18 +1242,58 @@ function aggregate(from,to){
 }
 // La nómina del mes (y,m): el fijo es de ese mes; los conceptos "a mes vencido" salen de los turnos del mes anterior
 // ---- Sueldo según la fecha: si en ese mes tenías un sueldo anterior, se usa ese ----
-const SAL_FIELDS=["fijoMes","hourly","prorrata","incentRate","incentivoEst","ss","irpf","conceptos"];
+const SAL_FIELDS=["fijoMes","hourly","prorrata","incentRate","incentivoEst","ss","irpf","conceptos","salMode","salBase","asisPct","benPct","ret"];
+const r2=v=>Math.round((v||0)*100)/100;
+// Sueldo fijo: líneas como en el recibo (base, asistencia, beneficios) o un total
+function fixedLines(c){
+  if(c.salMode!=="desglose") return {total:c.fijoMes||0,lines:[["Salario fijo","",c.fijoMes||0]],base:c.fijoMes||0,ben:0};
+  const b=c.salBase||0, as=r2(b*(c.asisPct||0)/100), be=r2(b*(c.benPct||0)/100);
+  return {total:r2(b+as+be),base:b,ben:be,lines:[["Salario base","",b],["Asistencia",`${c.asisPct||0} % del base`,as],["Beneficios",`${c.benPct||0} % del base`,be]]};
+}
+// Seguridad Social del trabajador por líneas, redondeando cada una como en el recibo
+function ssLines(c,base){
+  const R=c.ret||{cc:c.ss||0,dfp:0,mei:0};
+  return [["Contingencias comunes",R.cc],["Desempleo y FP",R.dfp],["MEI",R.mei]].filter(x=>x[1]).map(([n,p])=>[n,p,r2(base*p/100)]);
+}
+// Atrasos: un cambio de sueldo retroactivo se paga en la primera nómina con el sueldo nuevo
+function atrasosFor(y,m){
+  const k=ym(y,m), out=[];
+  data.cfg.salHist.forEach(h=>{
+    if(!h.retroFrom) return;
+    const [ty,tm]=h.to.split("-").map(Number), pay=new Date(ty,tm,1);
+    if(ym(pay.getFullYear(),pay.getMonth())!==k) return;
+    const nw=cfgFor(y,m), old={...data.cfg,...h};
+    const fixDiff=(fixedLines(nw).total+nw.conceptos.reduce((s,x)=>s+(x.amount||0),0))-(fixedLines(old).total+(old.conceptos||[]).reduce((s,x)=>s+(x.amount||0),0));
+    const rateDiff=(nw.incentMode==="h"&&old.incentMode==="h")?(nw.incentRate||0)-(old.incentRate||0):0;
+    let amt=0,n=0; const [fy,fm]=h.retroFrom.split("-").map(Number);
+    for(let d=new Date(fy,fm-1,1);d<pay;d.setMonth(d.getMonth()+1)){
+      const a=aggregate(new Date(d.getFullYear(),d.getMonth(),1),new Date(d.getFullYear(),d.getMonth()+1,0));
+      amt+=fixDiff+rateDiff*a.incH; n++;
+    }
+    if(n&&amt) out.push({from:h.retroFrom,months:n,amount:r2(amt)});
+  });
+  return out;
+}
 const ym=(y,m)=>`${y}-${String(m+1).padStart(2,"0")}`;
 function salFor(y,m){
   const k=ym(y,m);
   return data.cfg.salHist.filter(h=>h.to>=k).sort((a,b)=>a.to<b.to?-1:1)[0]||null;
 }
 function cfgFor(y,m){const h=salFor(y,m); return h?{...data.cfg,...h}:data.cfg;}
-// Pagas extra que se cobran en el mes m. Automática = prorrata × 6 (14 pagas: la prorrata mensual reparte 2 pagas en 12 meses)
+// Importe automático de una paga extra: salario base + beneficios + conceptos marcados "entra en paga"
+// (sin sueldo desglosado: prorrata × 6). Si la prorrata se cobra cada mes, las pagas automáticas ya están cobradas.
+function pagaAuto(c){
+  if(!c.prorrataExtra) return 0;
+  if(c.salMode!=="desglose") return (c.prorrata||0)*6;
+  const f=fixedLines(c);
+  return r2(f.base+f.ben+c.conceptos.filter(x=>x.paga).reduce((s,x)=>s+(x.amount||0),0));
+}
+// Pagas del mes m: se cobran APARTE de la nómina, con su propio IRPF y sin Seguridad Social
 function pagasFor(c,m){
-  const autoAmt=(c.prorrata||0)*6;
-  return c.pagas.filter(p=>p.month===m).map(p=>({name:p.name,auto:p.amount==null,
-    amount:p.amount!=null?p.amount:(c.prorrataExtra?autoAmt:0)})).filter(p=>p.amount);
+  return c.pagas.filter(p=>p.month===m).map(p=>{
+    const amount=p.amount!=null?p.amount:pagaAuto(c), irpfPct=p.irpf??c.irpf??0, ir=r2(amount*irpfPct/100);
+    return {name:p.name,auto:p.amount==null,amount,irpfPct,ir,net:r2(amount-ir)};
+  }).filter(p=>p.amount);
 }
 function computeMonth(y,m,incentivoOverride){
   const c=cfgFor(y,m), d=c.delay, a=aggregate(new Date(y,m,1),new Date(y,m+1,0));
@@ -1186,7 +1301,8 @@ function computeMonth(y,m,incentivoOverride){
   const p=anyDelay?aggregate(new Date(y,m-1,1),new Date(y,m,0)):a; // mes anterior (enero → diciembre del año antes)
   const prev=new Date(y,m-1,1), prevM=prev.getMonth(), prevY=prev.getFullYear();
   const plusSrc=d.pluses?p:a, extraSrc=d.extra?p:a, progSrc=d.prog?p:a, incSrc=d.incent?p:a;
-  const base=c.payMode==="hourly"?(c.hourly||0)*Math.max(0,a.hours-a.lessH):(c.fijoMes||0);
+  const fx=c.payMode==="hourly"?null:fixedLines(c);
+  const base=c.payMode==="hourly"?r2((c.hourly||0)*Math.max(0,a.hours-a.lessH)):fx.total;
   const conc=c.conceptos.reduce((s,x)=>s+(x.amount||0),0);
   const prorrata=c.prorrata||0;
   // incentivo: según las horas o días trabajados del calendario, o fijo; si se da el del recibo, manda ese
@@ -1195,18 +1311,21 @@ function computeMonth(y,m,incentivoOverride){
   const incentivo=(incentivoOverride!=null)?incentivoOverride:incCalc;
   const extraH=extraSrc.extraH, extraB=(c.extraPrice||0)*extraH;
   const plus=plusSrc.plus, progB=progSrc.progB;
-  const pagas=pagasFor(c,m), pagaB=pagas.reduce((s,p)=>s+p.amount,0);
-  const brutoTotal=base+conc+prorrata+incentivo+plus+extraB+progB+pagaB;
+  // pagas extra: aparte de la nómina (no suman al bruto del mes)
+  const pagas=pagasFor(c,m), pagaB=pagas.reduce((s,p)=>s+p.amount,0), pagaNet=pagas.reduce((s,p)=>s+p.net,0);
+  // bolsa de flexibilidad: días hechos que la empresa paga (si tienen precio), a mes vencido como las horas extra
+  const flexN=(extraSrc.abs.flexr||0), flexB=r2(flexN*(c.flexPrice||0));
+  const atrasos=atrasosFor(y,m), atrB=atrasos.reduce((s,x)=>s+x.amount,0);
+  const brutoTotal=r2(base+conc+prorrata+incentivo+plus+extraB+progB+flexB+atrB);
   // Si la prorrata se cobra en las pagas extra, no entra en el IRPF del mes ni en el líquido
   const fuera=c.prorrataExtra?prorrata:0;
-  const baseIrpf=brutoTotal-fuera;
-  // la paga extra ya cotiza mes a mes con la prorrata: no se le vuelve a quitar Seguridad Social
-  const ss=(brutoTotal-pagaB)*((c.ss||0)/100);
-  const irpf=baseIrpf*((c.irpf||0)/100);
-  const neto=baseIrpf-ss-irpf;
+  const baseIrpf=r2(brutoTotal-fuera);
+  const ssL=ssLines(c,brutoTotal), ss=r2(ssL.reduce((s,x)=>s+x[2],0));
+  const irpf=r2(baseIrpf*((c.irpf||0)/100));
+  const neto=r2(baseIrpf-ss-irpf);
   // lo que este mes genera para la nómina siguiente (solo los conceptos a mes vencido)
   const nextGen=(d.pluses?a.plus:0)+(d.extra?(c.extraPrice||0)*a.extraH:0)+(d.prog?a.progB:0);
-  return {c,sal:salFor(y,m),pagas,pagaB,base,conc,prorrata,fuera,incentivo,incHours,incDias,extraH,extraB,plusBy:plusSrc.plusBy,progB,progN:progSrc.prog,brutoTotal,ss,irpf,neto,
+  return {c,sal:salFor(y,m),fx,ssL,flexN,flexB,atrasos,atrB,pagaNet,pagas,pagaB,base,conc,prorrata,fuera,incentivo,incHours,incDias,extraH,extraB,plusBy:plusSrc.plusBy,progB,progN:progSrc.prog,brutoTotal,ss,irpf,neto,
     extras:plus+extraB+progB,stats:a,prev:p,prevM,prevY,anyDelay,nextGen,paidNights:plusSrc.noches};
 }
 // "de octubre" o "de este mes" según si el concepto se cobra a mes vencido
@@ -1239,6 +1358,12 @@ function applyTheme(){
   document.documentElement.dataset.theme=t;
   document.querySelector('meta[name="theme-color"]').content=t==="dark"?"#0b1524":"#f2f5fa";
   document.querySelectorAll("#themeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.th===data.prefs.theme));
+  // modo sencillo: oculta lo marcado como .pro
+  const md=data.prefs.mode==="simple"?"simple":"full";
+  document.documentElement.dataset.mode=md;
+  document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.md===md));
+  $("mode-note").textContent=md==="simple"?"Calendario, lo que cobras este mes, pluses y ajustes básicos.":"Todo: estadísticas, comparar con el recibo, bolsa de flexibilidad, jornada del convenio, cambios de sueldo y atrasos.";
+  if(md==="simple"){ paySub="est"; if(typeof view!=="undefined"&&view==="stats") setTimeout(()=>go("cal")); }
   const fs=data.prefs.fs||"m";
   document.documentElement.dataset.fs=fs;
   document.querySelectorAll("#fsSeg button").forEach(b=>b.classList.toggle("on",b.dataset.fs===fs));
@@ -1246,6 +1371,8 @@ function applyTheme(){
 mq.addEventListener?.("change",applyTheme);
 document.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{data.prefs.theme=b.dataset.th;save();applyTheme();buzz();});
 document.querySelectorAll("#fsSeg button").forEach(b=>b.onclick=()=>{data.prefs.fs=b.dataset.fs;save();applyTheme();buzz();});
+document.querySelectorAll("#modeSeg button").forEach(b=>b.onclick=()=>{data.prefs.mode=b.dataset.md;save();applyTheme();buzz();
+  toast(b.dataset.md==="simple"?"Modo sencillo":"Modo completo");});
 
 // ---- Ocultar importes (para enseñar la app sin que se vea lo que cobra cada uno) ----
 const EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -1501,7 +1628,7 @@ function ask(title,msg,ok="Aceptar",danger=false){
 }
 let editHandlers={};
 function openEdit(title,html,{onSave,onDelete,onMount}={}){
-  $("edit-title").textContent=title; $("edit-body").innerHTML=html;
+  $("edit-title").textContent=title; $("edit-body").innerHTML=html; $("edit-save").classList.remove("hidden");
   $("edit-del").classList.toggle("hidden",!onDelete);
   editHandlers={onSave,onDelete};
   onMount&&onMount();
@@ -1628,8 +1755,7 @@ function renderCalc(){
   if(r.sal) rows.push(["i",`En ${MONTHS[m]} se usa tu sueldo anterior (vigente hasta ${monthName(...r.sal.to.split("-").map((v,i)=>i?+v-1:+v))}).`]);
   rows.push(["h","Devengos"]);
   if(c.payMode==="hourly") rows.push(["l","Salario por horas",`${fmtH(Math.max(0,s.hours-s.lessH))} × ${eur(c.hourly||0)}`,r.base]);
-  else rows.push(["l","Salario fijo","",r.base]);
-  r.pagas.forEach(p=>rows.push(["l",`🎁 ${esc(p.name)}`,p.auto?"paga extra · prorrata del año":"paga extra",p.amount]));
+  else r.fx.lines.forEach(([n,note,v])=>rows.push(["l",n,note,v]));
   c.conceptos.forEach(x=>rows.push(["l",esc(x.name)||"Concepto","fijo mensual",x.amount||0]));
   if(r.prorrata) rows.push(["l","Prorrata pagas extra",c.prorrataExtra?"se cobra en las pagas extra":"se cobra cada mes",r.prorrata]);
   rows.push(["l","Incentivo",incentDesc(r),r.incentivo]);
@@ -1637,11 +1763,18 @@ function renderCalc(){
   c.pluses.forEach(p=>rows.push(["l",esc(p.name),esc(plusDesc(p))+(c.delay.pluses?"":" · turnos de este mes"),r.plusBy[p.id]||0]));
   if(r.extraH||c.extraPrice) rows.push(["l","Horas extra",`${fmtH(r.extraH)} × ${c.extraPrice==null?"sin precio":eur(c.extraPrice)} · ${srcLabel(r,c.delay.extra)}`,r.extraB]);
   if(c.prog.enabled) rows.push(["l",esc(c.prog.name),`${r.progN} ${r.progN===1?"turno":"turnos"} · ${srcLabel(r,c.delay.prog)}`,r.progB]);
-  rows.push(["t","Bruto total","",r.brutoTotal],["h","Deducciones"],
-    ["n","Seguridad Social",`${pct(c.ss)} sobre el bruto${r.pagaB?" (sin la paga extra)":""}`,-r.ss],
-    ["n","IRPF",`${pct(c.irpf)} sobre la remuneración`,-r.irpf]);
+  if(r.flexB) rows.push(["l","Flexibilidad",`${r.flexN} ${r.flexN===1?"día":"días"} × ${eur(c.flexPrice)} · ${srcLabel(r,c.delay.extra)}`,r.flexB]);
+  r.atrasos.forEach(x=>rows.push(["l","Atrasos",`${x.months} ${x.months===1?"mes":"meses"} desde ${monthName(...x.from.split("-").map((v,i)=>i?+v-1:+v))}`,x.amount]));
+  rows.push(["t","Bruto total","",r.brutoTotal],["h","Deducciones"]);
+  r.ssL.forEach(([n,p,v])=>rows.push(["n",n,`${pct(p)} sobre ${eur(r.brutoTotal)}`,-v]));
+  rows.push(["n","IRPF",`${pct(c.irpf)} sobre ${eur(r.brutoTotal-r.fuera)}`,-r.irpf]);
   if(r.fuera) rows.push(["n","Prorrata","se cobra en las pagas extra",-r.fuera]);
   rows.push(["g","Neto en mano","estimado",r.neto]);
+  if(r.pagas.length){
+    rows.push(["h","🎁 Pagas extra (aparte de la nómina)"]);
+    r.pagas.forEach(p=>rows.push(["l",esc(p.name),`${eur(p.amount)} brutos${p.auto?" (base + beneficios)":""} − IRPF ${pct(p.irpfPct)}`,p.net]));
+    rows.push(["g","Total que cobras este mes","nómina + pagas",r.neto+r.pagaNet]);
+  }
   if(r.anyDelay&&r.nextGen) rows.push(["i",`Los extras que generas en ${MONTHS[m]} (${eur(r.nextGen)}) se cobrarán en la nómina de ${MONTHS[(m+1)%12]}.`]);
   $("calc-brk").innerHTML=rows.map(([t,lab,note,val])=>{
     if(t==="h") return `<div class="head">${lab}</div>`;
@@ -1794,7 +1927,7 @@ function renderStats(){
   html+=`<div class="line total"><span class="lab">Total extras</span><span class="val">${eur(a.plus+extraB+a.progB)}</span></div>`;
   if(stR!=="c"){
     let neto=0,bruto=0,n=0;
-    for(let m=(stR==="m"?stM:0);m<=(stR==="m"?stM:11);m++){const r=computeMonth(stY,m);if(r.stats.dias||r.extras){neto+=r.neto;bruto+=r.brutoTotal;n++;}}
+    for(let m=(stR==="m"?stM:0);m<=(stR==="m"?stM:11);m++){const r=computeMonth(stY,m);if(r.stats.dias||r.extras){neto+=r.neto+r.pagaNet;bruto+=r.brutoTotal+r.pagaB;n++;}}
     if(n){
       html+=`<div class="line"><span class="lab">Bruto estimado${stR==="y"?`<small>${n} ${n===1?"mes":"meses"} con turnos</small>`:""}</span><span class="val">${eur(bruto)}</span></div>`;
       html+=`<div class="line total grand"><span class="lab">Neto estimado</span><span class="val">${eur(neto)}</span></div>`;
@@ -1804,6 +1937,25 @@ function renderStats(){
   $("st-yearcard").classList.toggle("hidden",stR!=="y");
   $("st-convcard").classList.toggle("hidden",stR!=="y");
   if(stR==="y"){ renderYear(); renderConvenio(); }
+  renderFlex();
+}
+function renderFlex(){
+  const c=data.cfg;
+  bindNum("fx-start",()=>c.flexStart,v=>{c.flexStart=v||0;drawFlex();});
+  bindNum("fx-h",()=>c.flexH,v=>{c.flexH=v||8;drawFlex();});
+  bindNum("fx-price",()=>c.flexPrice,v=>{c.flexPrice=v||0;});
+  drawFlex();
+}
+function drawFlex(){
+  const f=flexStats(), n=v=>(v>0?"+":"")+v.toLocaleString("es-ES",{maximumFractionDigits:1})+" h";
+  const plus=Object.values(f.by).reduce((s,x)=>s+x.plus,0), minus=Object.values(f.by).reduce((s,x)=>s+x.minus,0);
+  const kpi=(v,k,cls="")=>`<div class="stat ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("fx-kpis").innerHTML=kpi(n(f.total),"Saldo","p")+kpi(n(plus),"Hechas")+kpi(n(-minus),"Recuperadas");
+  const ys=Object.keys(f.by).sort();
+  $("fx-years").innerHTML=(data.cfg.flexStart?`<div class="line"><span class="lab">Años anteriores</span><span class="val">${n(data.cfg.flexStart)}</span></div>`:"")
+    +ys.map(y=>{const b=f.by[y];return `<div class="line"><span class="lab">${y}<small>+${b.plus} h hechas · −${b.minus} h recuperadas</small></span><span class="val">${n(b.plus-b.minus)}</span></div>`;}).join("");
+  $("fx-mov").innerHTML=f.mov.slice(-8).reverse().map(([k,v])=>{const dt=parseKey(k);
+    return `<li><div class="d"><b>${dt.getDate()}</b><span>${MONTHS[dt.getMonth()].slice(0,3)}</span></div><div class="i">${v>0?"Flexibilidad hecha":"Flexibilidad recuperada"}<small>${dt.getFullYear()}</small></div><b style="color:${v>0?"var(--ok)":"var(--warn)"}">${n(v)}</b></li>`;}).join("");
 }
 // Jornada anual: hasta hoy y con todo lo planificado en el calendario
 function renderConvenio(){
@@ -1851,12 +2003,12 @@ function renderYear(){
 // ---- Ajustes ----
 function renderSettings(){
   const p=data.profile;
-  $("avatar").innerHTML=avatarHTML();
+  $("avatar").innerHTML=avatarHTML(); renderLastExport();
   $("pf-name").textContent=p.name||"Tu perfil";
   $("pf-company").textContent=p.company||(p.name?"Añade tu empresa":"Toca para poner tu nombre y empresa");
   const c=data.cfg, pend=pendingPluses().length;
   const items=[
-    ["salario","Salario y retenciones",c.payMode==="hourly"?`Por horas · ${c.hourly==null?"sin precio":eur(c.hourly)+"/h"}`:`Fijo · ${eur(c.fijoMes||0)} · IRPF ${c.irpf??0}%`,
+    ["salario","Salario y retenciones",c.payMode==="hourly"?`Por horas · ${c.hourly==null?"sin precio":eur(c.hourly)+"/h"}`:`Fijo · ${eur(fixedLines(c).total)} · IRPF ${c.irpf??0}%`,
       '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
     ["turnos","Mis turnos",data.shifts.map(s=>s.name).join(", "),'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
     ["pluses","Pluses",`${c.pluses.length} ${c.pluses.length===1?"plus":"pluses"}${pend?` · ${pend} sin precio`:""}`,'<path d="M12 5v14M5 12h14"/>'],
@@ -1949,6 +2101,18 @@ function renderSalario(){
   document.querySelectorAll("#payMode button").forEach(b=>b.onclick=()=>{c.payMode=b.dataset.m;mode();changed();buzz();});
   mode();
   bindNum("c-fijo",()=>c.fijoMes,v=>c.fijoMes=v);
+  // sueldo como en el recibo (base + %) o un total
+  const smNote=()=>{const f=fixedLines({...c,salMode:"desglose"});
+    $("sm-note").textContent=`Asistencia ${eur(f.lines[1][2])} + Beneficios ${eur(f.lines[2][2])} → fijo del mes ${eur(f.total)}`;};
+  const salM=()=>{document.querySelectorAll("#salMode button").forEach(b=>b.classList.toggle("on",b.dataset.m===c.salMode));
+    $("sm-desglose").classList.toggle("hidden",c.salMode!=="desglose"); $("sm-total").classList.toggle("hidden",c.salMode==="desglose"); smNote();};
+  document.querySelectorAll("#salMode button").forEach(b=>b.onclick=()=>{
+    if(b.dataset.m==="desglose"&&c.salBase==null&&c.fijoMes) c.salBase=r2(c.fijoMes/(1+((c.asisPct||0)+(c.benPct||0))/100));
+    c.salMode=b.dataset.m; salM(); renderSalario(); changed(); buzz();});
+  bindNum("c-base",()=>c.salBase,v=>{c.salBase=v;smNote();renderPagas(true);});
+  bindNum("c-asis",()=>c.asisPct,v=>{c.asisPct=v;smNote();});
+  bindNum("c-ben",()=>c.benPct,v=>{c.benPct=v;smNote();renderPagas(true);});
+  salM();
   bindNum("c-hourly",()=>c.hourly,v=>c.hourly=v);
   const inc=()=>{
     const m=c.incentMode, fixed=m==="fixed";
@@ -1972,17 +2136,19 @@ function renderSalario(){
   renderPagas(); renderSalHist();
   bindNum("c-extra",()=>c.extraPrice,v=>c.extraPrice=v);
   ["pluses","extra","prog","incent"].forEach(k=>bindCheck("dl-"+k,()=>c.delay[k],v=>c.delay[k]=v));
-  bindNum("c-ss",()=>c.ss,v=>c.ss=v);
+  ["cc","dfp","mei"].forEach(k=>bindNum("c-"+k,()=>c.ret[k],v=>c.ret[k]=v||0));
   bindNum("c-irpf",()=>c.irpf,v=>c.irpf=v);
   renderConc();
 }
 function renderConc(){
   const c=data.cfg;
-  $("concList").innerHTML=c.conceptos.map((x,i)=>`<div class="conc">
-    <input data-i="${i}" data-f="name" value="${esc(x.name)}" placeholder="Ej. Antigüedad" maxlength="40">
+  $("concList").innerHTML=c.conceptos.map((x,i)=>`<div style="padding:4px 0 8px;border-bottom:1px solid var(--line)"><div class="conc" style="margin-bottom:4px">
+    <input data-i="${i}" data-f="name" value="${esc(x.name)}" placeholder="Ej. CRN, antigüedad" maxlength="40">
     <div class="inp"><input data-i="${i}" data-f="amount" type="number" inputmode="decimal" step="0.01" value="${x.amount??""}"><span class="unit">€</span></div>
-    <button class="x" data-i="${i}" aria-label="Quitar">×</button></div>`).join("");
-  $("concList").querySelectorAll("input").forEach(el=>el.oninput=()=>{
+    <button class="x" data-i="${i}" aria-label="Quitar">×</button></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--muted)"><input type="checkbox" data-i="${i}" data-f="paga" ${x.paga?"checked":""} style="width:auto;min-height:0"> Entra en las pagas extra</label></div>`).join("");
+  $("concList").querySelectorAll('input[data-f="paga"]').forEach(el=>el.onchange=()=>{c.conceptos[+el.dataset.i].paga=el.checked;changed();renderPagas(true);});
+  $("concList").querySelectorAll('input:not([data-f="paga"])').forEach(el=>el.oninput=()=>{
     const x=c.conceptos[+el.dataset.i]; x[el.dataset.f]=el.dataset.f==="amount"?num(el.value):el.value.trim(); changed();});
   $("concList").querySelectorAll(".x").forEach(b=>b.onclick=()=>{c.conceptos.splice(+b.dataset.i,1);renderConc();changed();buzz();});
 }
@@ -1991,7 +2157,7 @@ function renderSalHist(){
   const h=[...data.cfg.salHist].sort((a,b)=>a.to<b.to?-1:1);
   const lbl=to=>{const [y,m]=to.split("-").map(Number);return monthName(y,m-1);};
   $("salHistList").innerHTML=h.length?`<ul class="up" style="margin-top:8px">${h.map((x,i)=>`<li>
-    <div class="i">Hasta ${lbl(x.to)}<small>${x.hourly!=null&&data.cfg.payMode==="hourly"?`${eur(x.hourly)}/h`:`Fijo ${eur(x.fijoMes||0)}`} · IRPF ${x.irpf??0}% · incentivo ${x.incentRate!=null?eur(x.incentRate)+"/h":"—"}</small></div>
+    <div class="i">Hasta ${lbl(x.to)}<small>${x.hourly!=null&&data.cfg.payMode==="hourly"?`${eur(x.hourly)}/h`:`Fijo ${eur(fixedLines({...data.cfg,...x}).total)}`} · IRPF ${x.irpf??0}% · incentivo ${x.incentRate!=null?eur(x.incentRate)+"/h":"—"}${x.retroFrom?` · con atrasos desde ${lbl(x.retroFrom)}`:""}</small></div>
     <button class="x" data-to="${x.to}" style="height:36px;width:36px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--bad);font-size:1.1rem" aria-label="Borrar">×</button></li>`).join("")}</ul>`:"";
   $("salHistList").querySelectorAll(".x").forEach(b=>b.onclick=async()=>{
     if(!await ask("¿Borrar este sueldo anterior?",`Los meses hasta ${lbl(b.dataset.to)} se calcularán con el sueldo siguiente.`,"Borrar",true)) return;
@@ -2002,19 +2168,28 @@ $("salChangeBtn").onclick=()=>{
   const n=new Date();
   openEdit("Cambio de sueldo",`
     <p class="note" style="margin:0 0 8px">Guardaremos tu sueldo actual como <b>sueldo anterior</b>. Después, cambia en esta pantalla las cifras nuevas (fijo, IRPF, incentivo…).</p>
-    <label class="field"><span class="lab">¿Desde qué mes cobras el sueldo nuevo?</span><input id="e-from" type="month" value="${ym(n.getFullYear(),n.getMonth())}"></label>`,{
+    <label class="field"><span class="lab">¿En qué nómina cobras ya el sueldo nuevo?</span><input id="e-from" type="month" value="${ym(n.getFullYear(),n.getMonth())}"></label>
+    <div class="togglerow"><span>Con atrasos<small>La subida vale desde antes (p. ej. convenio desde enero) y en esa nómina te pagan la diferencia</small></span>
+      <label class="switch"><input type="checkbox" id="e-retro"><span class="slider"></span></label></div>
+    <label class="field hidden" id="e-retro-wrap"><span class="lab">¿Desde qué mes vale la subida?</span><input id="e-retro-from" type="month" value="${ym(n.getFullYear(),0)}"></label>`,{
+    onMount(){$("e-retro").onchange=e=>$("e-retro-wrap").classList.toggle("hidden",!e.target.checked);},
     onSave(){
       const v=$("e-from").value; if(!v){toast("Elige el mes");return false;}
       const [y,m]=v.split("-").map(Number), prev=new Date(y,m-2,1), to=ym(prev.getFullYear(),prev.getMonth()); // mes anterior al cambio
       if(data.cfg.salHist.some(h=>h.to>=to)){toast("Ya hay un cambio en esa fecha o posterior");return false;}
       const snap={to}; SAL_FIELDS.forEach(f=>snap[f]=JSON.parse(JSON.stringify(data.cfg[f]??null)));
+      if($("e-retro").checked){
+        const rf=$("e-retro-from").value;
+        if(!rf||rf>to){toast("Los atrasos tienen que empezar antes de la nómina nueva");return false;}
+        snap.retroFrom=rf;
+      }
       data.cfg.salHist.push(snap); renderSalHist();
       setTimeout(()=>toast("Guardado. Ahora pon tu sueldo nuevo"),300);
     }});
 };
 // Pagas extra: nombre, mes e importe (vacío = automático con la prorrata). onlyNote: no rehacer los campos mientras se escribe
 function renderPagas(onlyNote){
-  const c=data.cfg, auto=c.pagas.filter(p=>p.amount==null), autoAmt=(c.prorrata||0)*6;
+  const c=data.cfg, auto=c.pagas.filter(p=>p.amount==null);
   if(!onlyNote){
     $("pagaList").innerHTML=c.pagas.map((p,i)=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)">
       <input data-i="${i}" data-f="name" value="${esc(p.name)}" placeholder="Nombre de la paga" maxlength="30">
@@ -2029,8 +2204,8 @@ function renderPagas(onlyNote){
   }
   $("paga-note").textContent=!c.pagas.length?"No tienes pagas extra.":
     !c.prorrataExtra&&auto.length?"Como la prorrata se cobra cada mes, las pagas automáticas no suman nada (ya las cobras repartidas).":
-    auto.length?`Las pagas con importe vacío son automáticas: ${eur(autoAmt)} cada una (prorrata × 6, lo normal con 14 pagas). Si tu paga es otra cantidad, escríbela.`:
-    "Las pagas con importe escrito se suman tal cual en su mes.";
+    auto.length?`Las pagas con importe vacío son automáticas: ${eur(pagaAuto(c))} cada una (${c.salMode==="desglose"?"salario base + beneficios + conceptos marcados":"prorrata × 6"}). Se cobran aparte de la nómina, con IRPF y sin Seguridad Social. Si tu paga es otra cantidad, escríbela.`:
+    "Las pagas con importe escrito se cobran tal cual, aparte de la nómina.";
 }
 $("addPaga").onclick=()=>{data.cfg.pagas.push({id:"pg"+Date.now().toString(36),name:"Paga de beneficios",month:2,amount:null});renderPagas();changed();buzz();};
 $("addConc").onclick=()=>{data.cfg.conceptos.push({name:"",amount:null});renderConc();changed();
@@ -2195,7 +2370,29 @@ $("shareTplBtn").onclick=()=>{
   const slug=(data.profile.company||"").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
   shareFile(new File([JSON.stringify(t,null,2)],`miturno-config${slug?"-"+slug:""}.json`,{type:"application/json"}),"Configuración Mi Turno");
 };
-$("exportBtn").onclick=()=>shareFile(new File([JSON.stringify(data,null,2)],`miturno-copia-${new Date().toISOString().slice(0,10)}.json`,{type:"application/json"}),"Copia Mi Turno");
+$("exportBtn").onclick=()=>{
+  data.prefs.lastExport=Date.now(); save(); renderLastExport();
+  shareFile(new File([JSON.stringify(data,null,2)],`miturno-copia-${new Date().toISOString().slice(0,10)}.json`,{type:"application/json"}),"Copia Mi Turno");
+};
+function renderLastExport(){
+  const t=data.prefs.lastExport, d=t?Math.floor((Date.now()-t)/864e5):null;
+  $("lastExport").textContent=t?`Última exportada: ${d===0?"hoy":d===1?"ayer":`hace ${d} días`}${d>30?" · conviene hacer otra":""}`:"Aún no has exportado ninguna · guárdala fuera del móvil";
+}
+$("autoBkBtn").onclick=async()=>{
+  let list=[]; try{list=await bkList();}catch(e){}
+  const n=d=>{try{return Object.keys(JSON.parse(d).days||{}).length;}catch(e){return 0;}};
+  openEdit("Copias automáticas",list.length?`<p class="note" style="margin:0 0 6px">Se guarda una copia al día en este móvil (las 14 últimas). Si algo se borra, restaura una anterior. Para cambiar de móvil usa "Exportar".</p>
+    <ul class="up">${list.map((b,i)=>{const dt=parseKey(b.day);return `<li><div class="d"><b>${dt.getDate()}</b><span>${MONTHS[dt.getMonth()].slice(0,3)}</span></div>
+      <div class="i">${cap(DOW[dt.getDay()])} ${dt.getFullYear()}<small>${n(b.d)} días marcados · ${new Date(b.t).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})}</small></div>
+      <button class="btn sec" data-i="${i}" style="width:auto;margin:0;padding:8px 12px;font-size:.82rem">Restaurar</button></li>`;}).join("")}</ul>`
+    :`<p class="note">Todavía no hay copias automáticas. Se crean solas al usar la app.</p>`,{
+    onMount(){ $("edit-body").querySelectorAll("button[data-i]").forEach(b=>b.onclick=async()=>{
+      const bk=list[+b.dataset.i];
+      if(!await ask("¿Restaurar esta copia?",`Se sustituirán los datos actuales por los del ${bk.day.split("-").reverse().join("/")}.`,"Restaurar",true)) return;
+      try{ data=normalize(JSON.parse(bk.d)); save(); applyTheme(); closeModal("editModal"); renderView(); toast("Copia restaurada"); }catch(e){ toast("Copia no válida"); }
+    }); }});
+  $("edit-save").classList.add("hidden");
+};
 $("importFile").onchange=e=>{
   const f=e.target.files[0]; if(!f) return;
   const rd=new FileReader();
@@ -2225,7 +2422,12 @@ function maybeWelcome(){
   if(data.prefs.onboarded) return;
   if(Object.keys(data.days).length){data.prefs.onboarded=true;save();return;}
   $("w-name").value=data.profile.name; openModal("welcome");
-  const done=()=>{data.profile.name=$("w-name").value.trim()||data.profile.name;data.prefs.onboarded=true;save();closeModal("welcome");};
+  let wm="simple";
+  document.querySelectorAll("#w-mode button").forEach(b=>b.onclick=()=>{wm=b.dataset.md;buzz();
+    document.querySelectorAll("#w-mode button").forEach(x=>x.classList.toggle("on",x===b));
+    $("w-mode-note").textContent=wm==="simple"?"Calendario, lo que cobras este mes y tus pluses. Puedes cambiarlo en Ajustes."
+      :"Además: estadísticas, comparar con el recibo, bolsa de flexibilidad, convenio, cambios de sueldo y atrasos.";});
+  const done=()=>{data.profile.name=$("w-name").value.trim()||data.profile.name;data.prefs.mode=wm;data.prefs.onboarded=true;save();applyTheme();closeModal("welcome");};
   $("w-skip").onclick=()=>{done();renderView();};
   $("w-go").onclick=()=>{done();go("set");openPage("salario");};
 }

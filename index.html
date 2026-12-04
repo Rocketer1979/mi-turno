@@ -674,10 +674,12 @@ html[data-mode="simple"] .pro{display:none !important;}
     <div class="section-title">Cómo funciona</div>
     <div class="card">
       <p class="note" style="margin:0;font-size:.82rem;color:var(--muted)">
-        <b style="color:var(--ink)">1. Configura tu nómina</b> en Ajustes: salario (fijo o por horas), tus turnos, pluses y progresivas. Todo es editable para que cada compañero ponga sus cantidades.<br><br>
-        <b style="color:var(--ink)">2. Marca tus turnos:</b> toca un día para elegir turno, horas extra, festivo o una nota. Para muchos días, usa el modo rápido de la barra del calendario o <i>Repetir patrón</i> para rellenar tu rotación de varias semanas de golpe.<br><br>
-        <b style="color:var(--ink)">3. Verifica la nómina:</b> en Nómina → Comparar, mete las cifras del recibo y la app te dice si cuadra.<br><br>
-        <b style="color:var(--ink)">Importante:</b> los cálculos son estimaciones para detectar errores gordos. Para dudas reales, RRHH manda.
+        <b style="color:var(--ink)">1. Configúrala con tu nómina.</b> En Ajustes → Salario → <i>Rellenar con una nómina (PDF)</i>, carga una nómina tuya y la app pone sola tu sueldo, incentivo, pluses y retenciones. Revisa los números y guarda. Si algo cambia (subida, convenio…), se edita ahí mismo o con <i>Me han cambiado el sueldo</i>.<br><br>
+        <b style="color:var(--ink)">2. Marca tus turnos.</b> Toca un día para elegir mañana, tarde o noche, marcar progresiva, horas extra, festivo, vacaciones, flexibilidad o una nota. Para muchos días, usa la barra de turnos de encima del calendario o <i>Repetir patrón</i>. Los pluses de sábado y noche se ponen solos según el día.<br><br>
+        <b style="color:var(--ink)">3. Mira lo que vas a cobrar.</b> En Nómina verás el neto del mes línea a línea. Los pluses y las progresivas se cobran en la nómina del mes siguiente; las pagas extra van aparte.<br><br>
+        <b style="color:var(--ink)">4. Comprueba tu nómina real.</b> En Nómina → Comparar → <i>Cargar nómina (PDF)</i>. La app la revisa línea a línea y te dice qué no cuadra y por qué: ⚙ un dato de tu app (con botón para corregirlo), 📅 un turno sin marcar o 🏢 un posible error de la empresa para reclamar. También detecta si te han cambiado el IRPF. Si no tienes el PDF, puedes meter las cifras a mano.<br><br>
+        <b style="color:var(--ink)">Privacidad:</b> tus datos y tus nóminas se quedan en este móvil; nada se envía a ningún sitio. Haz de vez en cuando <i>Exportar copia de seguridad</i>.<br><br>
+        <b style="color:var(--ink)">Importante:</b> el IRPF lo recalcula la empresa durante el año, así que puede haber diferencias de céntimos o pocos euros. Ante dudas reales, RRHH manda.
       </p>
     </div>
 
@@ -1040,7 +1042,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.22";
+const VERSION="3.23";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -2458,7 +2460,7 @@ function renderSalario(){
     $("inc-lab").textContent=m==="h"?"Precio por hora trabajada":m==="d"?"Precio por día trabajado":"Importe fijo al mes";
     $("inc-unit").textContent=m==="h"?"€/h":m==="d"?"€/día":"€";
     $("inc-note").textContent=fixed?"Si no cobras incentivo, deja 0."
-      :`Se multiplica por ${m==="h"?"las horas":"los días"} que marques en el calendario. Si no sabes el precio, mete el incentivo de un recibo en Nómina → Comparar y la app te lo calcula.`;
+      :`Se multiplica por ${m==="h"?"las horas":"los días"} que marques en el calendario. Si no sabes el precio, usa «Rellenar con una nómina (PDF)», arriba del todo: viene en tu recibo.`;
     bindNum("c-incent",()=>fixed?c.incentivoEst:c.incentRate,v=>{if(fixed)c.incentivoEst=v;else c.incentRate=v;});
     $("inc-days-wrap").classList.toggle("hidden",fixed);
     $("inc-days").innerHTML=DOW_ORDER.map(d=>`<button data-d="${d}" class="${c.incentDays.includes(d)?"on":""}">${DOW_S[d]}</button>`).join("");

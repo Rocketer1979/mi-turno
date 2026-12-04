@@ -1015,7 +1015,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.18";
+const VERSION="3.19";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1815,6 +1815,8 @@ function loadNomina(){
 }
 $("n-mes").onchange=loadNomina;
 $("doCompare").onclick=()=>{buzz(12);runCompare(true);};
+// "Total devengado" tal como lo imprime el recibo: el bruto sin la prorrata que se cobra en las pagas extra
+const devengado=r=>r2(r.brutoTotal-r.fuera);
 function judge(r,rec){
   const probs=[];
   if(rec.noches!=null && rec.noches!==r.paidNights){
@@ -1823,7 +1825,7 @@ function judge(r,rec){
   }
   let devDiff=null;
   if(rec.dev!=null){
-    devDiff=rec.dev-r.brutoTotal;
+    devDiff=rec.dev-devengado(r); // el "Total devengado" del recibo no lleva la prorrata que se cobra en las pagas
     if(Math.abs(devDiff)<2){/*ok*/}
     else if(Math.abs(devDiff)<30) probs.push({g:false,t:`Bruto: diferencia pequeña de <b>${eur(Math.abs(devDiff))}</b> (${devDiff>0?"te pagan de más":"te pagan de menos"}). Puede ser un plus o redondeo del convenio.`});
     else probs.push({g:true,t:`Bruto: descuadre de <b>${eur(Math.abs(devDiff))}</b> (${devDiff>0?"a tu favor":"en tu contra"}). ${devDiff<0?"Puede faltar nocturnidad, un plus o alguna hora.":"Puede haber un concepto que no tienes en la app (incentivo, antigüedad…)."}`});
@@ -1844,10 +1846,10 @@ function runCompare(store){
   }
   const r=computeMonth(y,m,rec.incent), j=judge(r,rec);
   let html=`<div class="card"><div class="verdict ${j.cls}"><div class="ico">${j.ico}</div><div>
-    <div class="big">${j.head}</div><div class="muted num-f">${monthName(y,m)}${j.devDiff!=null?` · bruto esperado ${eur(r.brutoTotal)}`:""}</div></div></div>`;
+    <div class="big">${j.head}</div><div class="muted num-f">${monthName(y,m)}${j.devDiff!=null?` · devengado esperado ${eur(devengado(r))}`:""}</div></div></div>`;
   if(j.probs.length) html+=`<ul class="probs">${j.probs.map(p=>`<li>${p.t}</li>`).join("")}</ul>`;
   html+=`<table class="cmp num-f"><tr><th>Concepto</th><th>Estimado</th><th>Nómina</th><th>Dif.</th></tr>`;
-  html+=cmpRow("Bruto",r.brutoTotal,rec.dev)+cmpRow("Seg. Social",r.ss,rec.ss)+cmpRow("IRPF",r.irpf,rec.irpf)+cmpRow("Líquido",r.neto,rec.liq);
+  html+=cmpRow("Devengado",devengado(r),rec.dev)+cmpRow("Seg. Social",r.ss,rec.ss)+cmpRow("IRPF",r.irpf,rec.irpf)+cmpRow("Líquido",r.neto,rec.liq);
   html+=`</table>`;
   // con el incentivo del recibo y los turnos del calendario sacamos el precio real por hora / día
   let rateH=null, rateD=null;
@@ -1860,8 +1862,38 @@ function runCompare(store){
       <button class="btn sec" id="useRateH" style="margin-top:8px">Usar ${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4}):"—"} €/h para calcular</button>
       <p class="note" style="margin:8px 0 0">Si tu empresa paga el incentivo con un mes de retraso, compara con el recibo del mes siguiente al de los turnos.</p></div>`;
   }
+  // IRPF y desempleo reales del recibo: % = descuento ÷ base (IRPF sobre el devengado; SS sobre devengado + prorrata)
+  let irPct=null, dfpPct=null;
+  const box=t=>`<div class="warnbox" style="color:var(--ink);border-color:var(--line);background:var(--surface2);margin-top:12px">${t}</div>`;
+  const pc=v=>v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+" %";
+  const irBase=rec.dev!=null?rec.dev:devengado(r);
+  if(rec.irpf!=null&&irBase>0){
+    irPct=Math.round(rec.irpf/irBase*10000)/100;
+    const appPct=r.c.irpf||0;
+    // ¿ha cambiado respecto al recibo guardado del mes anterior?
+    const pv=new Date(y,m-1,1), prevRec=data.nominas[ym(pv.getFullYear(),pv.getMonth())];
+    const prevPct=prevRec&&prevRec.irpf!=null&&prevRec.dev?Math.round(prevRec.irpf/prevRec.dev*10000)/100:null;
+    const cambio=prevPct!=null&&Math.abs(prevPct-irPct)>=0.015?`<br>⚠ En el recibo de ${MONTHS[pv.getMonth()]} era ${pc(prevPct)}: <b>la empresa te ha recalculado el IRPF</b>.`:"";
+    html+=Math.abs(irPct-appPct)<0.015
+      ?box(`✓ <b>IRPF del recibo: ${pc(irPct)}</b>, igual que en la app.${cambio}`)
+      :box(`<b>IRPF del recibo: ${pc(irPct)}</b> (${eur(rec.irpf)} sobre ${eur(irBase)}). En la app tienes ${pc(appPct)}.${cambio}
+        <button class="btn sec" id="useIrpf" style="margin-top:8px">Usar ${pc(irPct)} de IRPF</button>
+        <p class="note" style="margin:8px 0 0">Se aplica a todos los meses. Si te lo han cambiado a mitad de año y quieres conservar el anterior en los meses pasados, usa Ajustes → Salario → "Me han cambiado el sueldo".</p>`);
+  }
+  if(rec.ss!=null){
+    const ssBase=rec.dev!=null?rec.dev+r.fuera:r.brutoTotal, R=r.c.ret||{};
+    let d=Math.round((rec.ss/ssBase*100-(R.cc||0)-(R.mei||0))*100)/100;
+    const near=[1.65,1.70].find(x=>Math.abs(x-d)<=0.03); if(near) d=near; // 1,65 indefinido · 1,70 temporal
+    if(d>0&&d<3&&Math.abs(d-(R.dfp||0))>=0.03){
+      dfpPct=d;
+      html+=box(`<b>Desempleo y FP del recibo: ${pc(d)}</b>${near?` (${d===1.65?"contrato indefinido":"contrato temporal"})`:""}. En la app tienes ${pc(R.dfp||0)}.
+        <button class="btn sec" id="useDfp" style="margin-top:8px">Usar ${pc(d)}</button>`);
+    }
+  }
   html+=`<p class="note">El cálculo es una estimación para pillar errores gordos. Diferencias de pocos euros suelen ser pluses o redondeos del convenio, no errores.</p></div>`;
   $("comp-result").innerHTML=html;
+  if($("useIrpf")) $("useIrpf").onclick=()=>{data.cfg.irpf=irPct; save(); buzz(12); toast(`IRPF: ${pc(irPct)}`); runCompare(false);};
+  if($("useDfp")) $("useDfp").onclick=()=>{data.cfg.ret.dfp=dfpPct; save(); buzz(12); toast(`Desempleo y FP: ${pc(dfpPct)}`); runCompare(false);};
   if($("useRateH")) $("useRateH").onclick=()=>{
     if(rateH==null) return;
     data.cfg.incentMode="h"; data.cfg.incentRate=rateH; save(); buzz(12);

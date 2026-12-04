@@ -792,6 +792,14 @@ html[data-mode="simple"] .pro{display:none !important;}
       <button class="btn ghost" id="addConc">+ Añadir concepto</button>
     </div>
 
+    <div id="puntWrap" class="hidden">
+      <div class="section-title">Conceptos puntuales</div>
+      <div class="card">
+        <p class="sub" style="margin-bottom:4px">Solo cuentan en la nómina de su mes (atrasos, un plus suelto…).</p>
+        <div id="puntList"></div>
+      </div>
+    </div>
+
     <div class="section-title">Horas extra</div>
     <div class="card">
       <label class="field"><span class="lab">Precio de la hora extra</span><div class="inp"><input id="c-extra" type="number" inputmode="decimal" step="0.01" placeholder="sin precio"><span class="unit">€/h</span></div></label>
@@ -1032,7 +1040,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.21";
+const VERSION="3.22";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1141,6 +1149,7 @@ function normalize(d){
   if(!Array.isArray(d.cfg.prog.prices)) d.cfg.prog.prices=dc.prog.prices;
   if(!Array.isArray(d.shifts)||!d.shifts.length) d.shifts=defShifts();
   d.days=d.days||{}; d.nominas=d.nominas||{};
+  d.puntuales=d.puntuales||{}; // conceptos de un solo mes: {"AAAA-MM":[{name,amount}]} (atrasos, un plus suelto…)
   d.progDone=d.progDone||{}; // progresivas hechas antes de usar la app, por año (personal, no va en la plantilla)
   d.profile={name:"",company:"",...(d.profile||{})};
   d.prefs={theme:"auto",onboarded:false,pattern:[],rev:0,hideOnOpen:true,mode:"full",...(d.prefs||{})};
@@ -1333,7 +1342,8 @@ function computeMonth(y,m,incentivoOverride){
   // bolsa de flexibilidad: días hechos que la empresa paga (si tienen precio), a mes vencido como las horas extra
   const flexN=(extraSrc.abs.flexr||0), flexB=r2(flexN*(c.flexPrice||0));
   const atrasos=atrasosFor(y,m), atrB=atrasos.reduce((s,x)=>s+x.amount,0);
-  const brutoTotal=r2(base+conc+prorrata+incentivo+plus+extraB+progB+flexB+atrB);
+  const punt=data.puntuales[ym(y,m)]||[], puntB=r2(punt.reduce((s,x)=>s+(x.amount||0),0));
+  const brutoTotal=r2(base+conc+prorrata+incentivo+plus+extraB+progB+flexB+atrB+puntB);
   // Si la prorrata se cobra en las pagas extra, no entra en el IRPF del mes ni en el líquido
   const fuera=c.prorrataExtra?prorrata:0;
   const baseIrpf=r2(brutoTotal-fuera);
@@ -1342,7 +1352,7 @@ function computeMonth(y,m,incentivoOverride){
   const neto=r2(baseIrpf-ss-irpf);
   // lo que este mes genera para la nómina siguiente (solo los conceptos a mes vencido)
   const nextGen=(d.pluses?a.plus:0)+(d.extra?(c.extraPrice||0)*a.extraH:0)+(d.prog?a.progB:0);
-  return {c,sal:salFor(y,m),fx,ssL,flexN,flexB,atrasos,atrB,pagaNet,pagas,pagaB,base,conc,prorrata,fuera,incentivo,incHours,incDias,extraH,extraB,plusBy:plusSrc.plusBy,progB,progN:progSrc.prog,brutoTotal,ss,irpf,neto,
+  return {c,sal:salFor(y,m),punt,puntB,fx,ssL,flexN,flexB,atrasos,atrB,pagaNet,pagas,pagaB,base,conc,prorrata,fuera,incentivo,incHours,incDias,extraH,extraB,plusBy:plusSrc.plusBy,progB,progN:progSrc.prog,brutoTotal,ss,irpf,neto,
     extras:plus+extraB+progB,stats:a,prev:p,prevM,prevY,anyDelay,nextGen,paidNights:plusSrc.noches};
 }
 // "de octubre" o "de este mes" según si el concepto se cobra a mes vencido
@@ -1774,6 +1784,7 @@ function renderCalc(){
   if(c.payMode==="hourly") rows.push(["l","Salario por horas",`${fmtH(Math.max(0,s.hours-s.lessH))} × ${eur(c.hourly||0)}`,r.base]);
   else r.fx.lines.forEach(([n,note,v])=>rows.push(["l",n,note,v]));
   c.conceptos.forEach(x=>rows.push(["l",esc(x.name)||"Concepto","fijo mensual",x.amount||0]));
+  r.punt.forEach(x=>rows.push(["l",esc(x.name)||"Concepto",`solo en ${MONTHS[m]}`,x.amount||0]));
   if(r.prorrata) rows.push(["l","Prorrata pagas extra",c.prorrataExtra?"se cobra en las pagas extra":"se cobra cada mes",r.prorrata]);
   rows.push(["l","Incentivo",incentDesc(r),r.incentivo]);
   if(c.delay.pluses&&c.pluses.length) rows.push(["h",`Pluses de ${MONTHS[r.prevM]} (mes vencido)`]);
@@ -1947,10 +1958,17 @@ function pdfCheck(r,P){
   const pr=fc(KNOWN[7]);
   if(pr) add("Prorrata de pagas",pr.amount,cc.prorrata,null,same(pr.amount,cc.prorrata)?null:{label:`Usar ${eur(pr.amount)}`,fn:()=>{c.prorrata=pr.amount;}},"app");
   // conceptos del recibo que la app no tiene
+  // (se reconocen por el nombre del recibo aunque la persona les haya puesto otro nombre en la app)
+  const mesP=ym(P.year,P.month), match=k=>(k.src||k.name||"").trim().toLowerCase()===x0.toLowerCase();
+  let x0="";
   P.concepts.filter(x=>!KNOWN.some(rx=>rx.test(x.name))).forEach(x=>{
-    const known=cc.conceptos.find(k=>(k.name||"").trim().toLowerCase()===x.name.toLowerCase());
-    add(x.name,x.amount,known?known.amount:0,known?null:"Tu app no tiene este concepto. Si lo cobras todos los meses, añádelo; si es puntual (atrasos, una paga…), no hace falta.",
-      known?(same(known.amount,x.amount)?null:{label:`Usar ${eur(x.amount)}`,fn:()=>{known.amount=x.amount;}}):{label:"Añadir como concepto fijo",opt:true,fn:()=>{c.conceptos.push({name:x.name,amount:x.amount});}},"app");
+    x0=x.name;
+    const fijo=cc.conceptos.find(match), punt=(data.puntuales[mesP]||[]).find(match), known=fijo||punt;
+    const lab=known&&known.name!==x.name?`${known.name} («${x.name}»)`:x.name;
+    if(known){ add(lab,x.amount,known.amount,null,same(known.amount,x.amount)?null:{label:`Usar ${eur(x.amount)}`,fn:()=>{known.amount=x.amount;}},"app"); return; }
+    add(x.name,x.amount,0,`Tu app no tiene este concepto. ¿Lo cobras siempre (todos los meses) o solo este mes (atrasos, un plus suelto…)?${x.units!=null?` Unidades en el recibo: ${x.units.toLocaleString("es-ES")}${x.units===30?" (días del mes, parece fijo)":""}.`:""}`,
+      {label:"Siempre (todos los meses)",opt:true,fn:()=>{c.conceptos.push({name:x.name,amount:x.amount,src:x.name});}},"app");
+    rows[rows.length-1].fi2=fixes.push({label:"Solo este mes",opt:true,fn:()=>{const l=data.puntuales[mesP]=data.puntuales[mesP]||[]; l.push({name:x.name,amount:x.amount,src:x.name});}})-1;
   });
   // retenciones: si el % es el mismo, una diferencia solo viene de que el bruto no cuadra (no es otro error)
   const DEP="Mismo porcentaje: sale distinto solo porque cambia el bruto. Se arregla al cuadrar las líneas de arriba.";
@@ -1978,7 +1996,8 @@ function pdfCheck(r,P){
       <td class="d" style="color:${x.ok?"var(--ok)":"var(--warn)"}">${x.ok?"✓":icon[x.kind]||"!"}</td></tr>`;
     if(!x.ok) html+=`<tr><td colspan="4" style="text-align:left;border-top:none;padding-top:0">
       ${x.why?`<p class="note" style="margin:0 0 6px">${esc(x.why)}</p>`:`<p class="note" style="margin:0 0 6px">Tu app tiene otro valor. Si el del recibo es el correcto, corrígelo; si el de tu app es el bueno, la empresa se ha equivocado: reclama ${eur(Math.abs((x.app||0)-(x.rec||0)))}.</p>`}
-      ${x.fi>=0?`<button class="btn sec" data-fix="${x.fi}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi].label)}</button>`:""}</td></tr>`;
+      ${x.fi>=0?`<div style="display:flex;gap:6px"><button class="btn sec" data-fix="${x.fi}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi].label)}</button>
+      ${x.fi2!=null?`<button class="btn sec" data-fix="${x.fi2}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi2].label)}</button>`:""}</div>`:""}</td></tr>`;
   });
   html+=`</table>${nApp>1?`<button class="btn" id="fixAll">Corregir los ${nApp} datos de mi app</button>`:""}
     <p class="note">Los ✓ cuadran al céntimo. Los 📅 suelen ser un turno sin marcar o un mes de cobro distinto. Si tras revisar todo un 🏢 sigue sin cuadrar, enséñale esta pantalla a la empresa.</p></div>`;
@@ -1989,6 +2008,11 @@ async function readPayslip(file){
   const P=parsePayslip(await pdfLines(file));
   if(P.month==null||!P.concepts.length) throw new Error("formato");
   return P;
+}
+// ¿Un concepto desconocido del recibo es de todos los meses o puntual? (solo una sugerencia, la persona decide)
+function conceptKind(x){
+  if(/atras|regulariz|liquidaci|paga|indemniz|finiquito|vacaciones|retroactiv/i.test(x.name)) return "punt";
+  return x.units==null||x.units===30?"siempre":"punt";
 }
 const titleCase=s=>(s||"").toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase());
 const PDF_KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
@@ -2020,13 +2044,18 @@ function setupFromPayslip(P,onDone){
   });
   if(otros.length){
     html+=`<span class="lab" style="margin-top:14px;font-weight:700;color:var(--ink)">Otros conceptos de tu nómina</span>
-      <p class="note" style="margin:0 0 6px">Marca los que cobras todos los meses. Los puntuales (atrasos, una paga…) déjalos sin marcar.</p>`
-      +otros.map((x,i)=>`<label style="display:flex;align-items:center;gap:10px;padding:6px 0;font-size:.9rem"><input type="checkbox" id="su-o${i}" style="width:auto;min-height:0">${esc(x.name)} · ${x.amount.toLocaleString("es-ES",{minimumFractionDigits:2})} €</label>`).join("");
+      <p class="note" style="margin:0 0 6px">Ponles el nombre que quieras y di si los cobras <b>siempre</b> (todos los meses) o <b>solo este mes</b> (atrasos, un plus suelto…). Los puntuales se pueden quitar luego en Ajustes → Salario.</p>`
+      +otros.map((x,i)=>{const k=conceptKind(x);
+        return `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
+        <div class="conc" style="grid-template-columns:1fr 110px;margin:0 0 6px"><input id="su-on${i}" value="${esc(x.name)}" maxlength="40">
+          <div class="inp"><input id="su-oa${i}" type="number" inputmode="decimal" step="any" value="${x.amount}"><span class="unit">€</span></div></div>
+        <div class="seg" id="su-ot${i}">${[["siempre","Siempre"],["punt","Solo este mes"],["no","No añadir"]].map(([v,l])=>`<button data-k="${v}" class="${k===v?"on":""}">${l}</button>`).join("")}</div>
+        ${x.units!=null?`<p class="note" style="margin:4px 0 0">${x.units===30?"Unidades 30 (días del mes): parece fijo mensual.":`Unidades ${x.units.toLocaleString("es-ES")}: depende de lo que trabajes, puede cambiar cada mes.`}</p>`:""}</div>`;}).join("");
   }
   html+=`<div class="warnbox" style="color:var(--ink);border-color:var(--line);background:var(--surface2);margin-top:14px">
     ✅ <b>Ahora solo te queda marcar tus turnos</b> en el calendario: mañanas, tardes, noches, sábados, progresivas, vacaciones…
     ${progs.length?`<br><br>⭐ Tu nómina trae <b>${esc(progs.map(x=>x.name).join(", "))}</b>: márcala en el calendario de ${MONTHS[pv.getMonth()]} y en Ajustes → Progresivas indica por cuál vas.`:""}</div>`;
-  openEdit("Tu nómina en la app",html,{onSave(){
+  openEdit("Tu nómina en la app",html,{onMount(){otros.forEach((x,i)=>chipToggle($("su-ot"+i),false));},onSave(){
     const v=id=>{const el=$("su-"+id);return el?num(el.value):null;}, c=data.cfg;
     data.profile.name=$("su-name").value.trim()||data.profile.name; data.profile.company=$("su-company").value.trim()||data.profile.company;
     if(P.profile.since) data.profile.since=P.profile.since; if(P.profile.cat) data.profile.cat=P.profile.cat; if(P.profile.job) data.profile.job=P.profile.job;
@@ -2044,7 +2073,11 @@ function setupFromPayslip(P,onDone){
     if(v("irpf")!=null) c.irpf=v("irpf");
     ["cc","dfp","mei"].forEach(k=>{if(v(k)!=null) c.ret[k]=v(k);});
     if(progs.length) c.prog.enabled=true;
-    otros.forEach((x,i)=>{if($("su-o"+i).checked&&!c.conceptos.some(k=>k.name===x.name)) c.conceptos.push({name:x.name,amount:x.amount});});
+    otros.forEach((x,i)=>{
+      const kind=$("su-ot"+i).querySelector(".on")?.dataset.k||"no", name=$("su-on"+i).value.trim()||x.name, amount=num($("su-oa"+i).value)??x.amount;
+      if(kind==="siempre"&&!c.conceptos.some(k=>k.name===name)) c.conceptos.push({name,amount,src:x.name});
+      if(kind==="punt"){const l=data.puntuales[mes]=data.puntuales[mes]||[]; if(!l.some(k=>k.src===x.name)) l.push({name,amount,src:x.name});}
+    });
     // la propia nómina queda guardada en el historial de Comparar
     data.nominas[mes]={dev:P.dev,liq:P.liq,ss:P.ss,irpf:P.irpf,noches:P.noches,incent:P.incent,
       pdf:{concepts:P.concepts,ret:P.ret,retAmt:P.retAmt,irpfPct:P.irpfPct,irpf:P.irpf,ss:P.ss,month:P.month,year:P.year}};
@@ -2438,7 +2471,7 @@ function renderSalario(){
   inc();
   bindNum("c-prorrata",()=>c.prorrata,v=>{c.prorrata=v;renderPagas(true);});
   bindCheck("c-prorrataExtra",()=>c.prorrataExtra,v=>c.prorrataExtra=v,()=>renderPagas(true));
-  renderPagas(); renderSalHist();
+  renderPagas(); renderSalHist(); renderPunt();
   bindNum("c-extra",()=>c.extraPrice,v=>c.extraPrice=v);
   ["pluses","extra","prog","incent"].forEach(k=>bindCheck("dl-"+k,()=>c.delay[k],v=>c.delay[k]=v));
   ["cc","dfp","mei"].forEach(k=>bindNum("c-"+k,()=>c.ret[k],v=>c.ret[k]=v||0));
@@ -2513,6 +2546,19 @@ function renderPagas(onlyNote){
     "Las pagas con importe escrito se cobran tal cual, aparte de la nómina.";
 }
 $("addPaga").onclick=()=>{data.cfg.pagas.push({id:"pg"+Date.now().toString(36),name:"Paga de beneficios",month:2,amount:null});renderPagas();changed();buzz();};
+function renderPunt(){
+  const ks=Object.keys(data.puntuales).filter(k=>data.puntuales[k].length).sort().reverse();
+  $("puntWrap").classList.toggle("hidden",!ks.length);
+  $("puntList").innerHTML=ks.map(k=>{const [y,m]=k.split("-").map(Number);
+    return `<span class="lab" style="margin-top:8px;text-transform:capitalize">${monthName(y,m-1)}</span>`+data.puntuales[k].map((x,i)=>`<div class="conc">
+      <input data-k="${k}" data-i="${i}" data-f="name" value="${esc(x.name)}" maxlength="40">
+      <div class="inp"><input data-k="${k}" data-i="${i}" data-f="amount" type="number" inputmode="decimal" step="0.01" value="${x.amount??""}"><span class="unit">€</span></div>
+      <button class="x" data-k="${k}" data-i="${i}" aria-label="Quitar">×</button></div>`).join("");}).join("");
+  $("puntList").querySelectorAll("input").forEach(el=>el.oninput=()=>{const x=data.puntuales[el.dataset.k][+el.dataset.i];
+    x[el.dataset.f]=el.dataset.f==="amount"?num(el.value):el.value.trim(); changed();});
+  $("puntList").querySelectorAll(".x").forEach(b=>b.onclick=()=>{data.puntuales[b.dataset.k].splice(+b.dataset.i,1);
+    if(!data.puntuales[b.dataset.k].length) delete data.puntuales[b.dataset.k]; renderPunt(); changed(); buzz();});
+}
 $("addConc").onclick=()=>{data.cfg.conceptos.push({name:"",amount:null});renderConc();changed();
   const ins=$("concList").querySelectorAll('input[data-f="name"]'); ins[ins.length-1]?.focus();};
 

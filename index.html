@@ -719,6 +719,14 @@ html[data-mode="simple"] .pro{display:none !important;}
 <div class="page" id="pg-salario">
   <div class="phead"><button class="back">‹ Ajustes</button><h2>Salario y retenciones</h2><span class="saved">✓ Guardado</span></div>
   <div class="pbody">
+    <div class="card" style="margin-top:4px">
+      <label class="btn sec" style="margin:0;cursor:pointer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg>
+        <span id="s-pdf-txt">Rellenar con una nómina (PDF)</span><input type="file" id="s-pdf" accept="application/pdf,.pdf" class="hidden">
+      </label>
+      <p class="note" style="margin:8px 0 0">Lee tu nómina y rellena esta pantalla y tus pluses. Antes de guardar puedes revisarlo todo.</p>
+    </div>
+
     <div class="section-title pro">Cambios de sueldo</div>
     <div class="card pro">
       <p class="sub" style="margin-bottom:0">Las cifras de esta pantalla son tu <b>sueldo actual</b>. Si te lo cambian (subida, nuevo IRPF…), pulsa el botón: los meses anteriores seguirán calculándose con el sueldo de entonces.</p>
@@ -1002,14 +1010,19 @@ html[data-mode="simple"] .pro{display:none !important;}
   <div class="dialog">
     <img src="icons/icon-192.png" alt="">
     <h4>Bienvenido a Mi Turno</h4>
-    <p>La app viene con unas tarifas de ejemplo. Revisa tu salario, tus turnos y tus pluses para que la nómina estimada sea la tuya.</p>
+    <p>La forma más rápida de empezar: carga una nómina tuya en PDF y la app se configura sola con tu sueldo, tus pluses y tus retenciones.</p>
+    <label class="btn" style="margin:0 0 6px;cursor:pointer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg>
+      <span id="w-pdf-txt">Configurar con mi nómina (PDF)</span><input type="file" id="w-pdf" accept="application/pdf,.pdf" class="hidden">
+    </label>
+    <p class="note" style="margin:0 0 12px">Se lee en tu móvil, no se envía a ningún sitio.</p>
     <label class="field" style="text-align:left"><span class="lab">¿Cómo te llamas?</span><input id="w-name" maxlength="40" placeholder="Tu nombre" autocomplete="off"></label>
     <span class="lab" style="text-align:left;margin-top:10px">¿Cómo quieres la app?</span>
     <div class="seg" id="w-mode"><button data-md="simple" class="on">Sencilla</button><button data-md="full">Completa</button></div>
     <p class="note" id="w-mode-note" style="text-align:left;margin:6px 0 0">Calendario, lo que cobras este mes y tus pluses. Puedes cambiarlo en Ajustes.</p>
     <div class="actions" style="margin-top:12px">
       <button class="btn sec" id="w-skip">Más tarde</button>
-      <button class="btn" id="w-go">Configurar</button>
+      <button class="btn sec" id="w-go">A mano</button>
     </div>
   </div>
 </div>
@@ -1019,7 +1032,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.20";
+const VERSION="3.21";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1846,6 +1859,12 @@ function parsePayslip(lines){
   P.dev=sum(P.concepts.filter(c=>!/prorrata/i.test(c.name)).map(c=>c.amount));
   P.ss=last(P.ded.find(d=>/Seg/i.test(d.name))); P.irpf=last(P.ded.find(d=>/IRPF/i.test(d.name)));
   const dedT=sum(P.ded.map(last)); if(P.liq==null||Math.abs(P.liq-(P.dev-dedT))>0.05) P.liq=r2(P.dev-dedT);
+  // cabecera: solo empresa, nombre, categoría, puesto y antigüedad (nada de NIF, Seguridad Social ni cuenta)
+  const row=rx=>lines.find(l=>rx.test(l))||"", mt=(rx,s)=>{const x=s.match(rx);return x?x[1].trim():null;};
+  const emp=row(/^Empresa\s/i).match(/^Empresa\s+(.+?)\s+Trabajador\s+(.+)$/i);
+  P.profile={company:emp?emp[1].trim():null,worker:emp?emp[2].trim():null,
+    cat:mt(/G\.\s*Profesional\s+(.+)$/i,row(/G\.\s*Profesional/i)),job:mt(/Puesto\s+T\.\s+(.+)$/i,row(/Puesto\s+T\./i)),
+    since:mt(/Antig[uü]edad\s+(\d{2}\/\d{2}\/\d{4})/i,row(/Antig[uü]edad/i))};
   P.noches=(P.concepts.find(c=>/nocturn/i.test(c.name))||{}).units??null;
   P.incent=(P.concepts.find(c=>/^incentivo$/i.test(c.name))||{}).amount??null;
   return P;
@@ -1854,8 +1873,7 @@ $("pdfFile").onchange=async e=>{
   const f=e.target.files[0]; e.target.value=""; if(!f) return;
   const t=$("pdfBtnTxt"), old=t.textContent; t.textContent="Leyendo la nómina…";
   try{
-    const P=parsePayslip(await pdfLines(f));
-    if(P.month==null||!P.concepts.length) throw new Error("formato");
+    const P=await readPayslip(f);
     const mes=ym(P.year,P.month); pendingPdf={mes,P};
     $("n-mes").value=mes;
     const v={"n-deveng":P.dev,"n-liq":P.liq,"n-ss":P.ss,"n-irpf":P.irpf,"n-noches":P.noches,"n-incent":P.incent};
@@ -1966,6 +1984,81 @@ function pdfCheck(r,P){
     <p class="note">Los ✓ cuadran al céntimo. Los 📅 suelen ser un turno sin marcar o un mes de cobro distinto. Si tras revisar todo un 🏢 sigue sin cuadrar, enséñale esta pantalla a la empresa.</p></div>`;
   return {html,fixes};
 }
+// ---- Configurar la app a partir de una nómina en PDF (para empezar sin escribir nada) ----
+async function readPayslip(file){
+  const P=parsePayslip(await pdfLines(file));
+  if(P.month==null||!P.concepts.length) throw new Error("formato");
+  return P;
+}
+const titleCase=s=>(s||"").toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase());
+const PDF_KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
+function setupFromPayslip(P,onDone){
+  const fc=rx=>P.concepts.find(x=>rx.test(x.name)), mes=ym(P.year,P.month), pv=new Date(P.year,P.month-1,1);
+  const sb=fc(PDF_KNOWN[0]), as=fc(PDF_KNOWN[1]), be=fc(PDF_KNOWN[2]), pn=fc(PDF_KNOWN[3]), ic=fc(PDF_KNOWN[4]), sa=fc(PDF_KNOWN[5]), pr=fc(PDF_KNOWN[7]);
+  const progs=P.concepts.filter(x=>PDF_KNOWN[6].test(x.name)), otros=P.concepts.filter(x=>!PDF_KNOWN.some(rx=>rx.test(x.name)));
+  const pct=(x)=>x&&sb?r2(x.amount/sb.amount*100):null;
+  // [id, etiqueta, valor, unidad]
+  const groups=[
+    ["Tu sueldo fijo","Solo cambia si te suben el sueldo o cambia el convenio. Entonces: Ajustes → Salario → «Me han cambiado el sueldo».",
+      [sb&&["base","Salario base",sb.amount,"€"],as&&["asis","Asistencia",pct(as),"%"],be&&["ben","Beneficios",pct(be),"%"],pr&&["pror","Prorrata de pagas",pr.amount,"€"]]],
+    ["Incentivo","Precio por hora trabajada de lunes a viernes. Las horas las saca la app de tus turnos.",[ic&&["inc","Precio por hora",ic.price,"€/h"]]],
+    ["Pluses","Se cobran en la nómina del mes siguiente. Un día progresivo no cobra pluses.",
+      [pn&&["noct","Nocturnidad (por noche)",pn.price,"€"],sa&&["sat",`${sa.name} (por turno)`,sa.price,"€"]]],
+    ["Retenciones","El IRPF lo calcula la empresa y puede cambiar durante el año, así que tu nómina puede variar unos céntimos o unos euros. Cada vez que cargues una nómina, la app te avisará si ha cambiado.",
+      [P.irpfPct!=null&&["irpf","IRPF",P.irpfPct,"%"],P.ret.cc!=null&&["cc","Contingencias comunes",P.ret.cc,"%"],
+       P.ret.dfp!=null&&["dfp",`Desempleo y FP${P.ret.dfp>=1.69?" (contrato temporal)":P.ret.dfp<=1.66?" (contrato indefinido)":""}`,P.ret.dfp,"%"],P.ret.mei!=null&&["mei","MEI",P.ret.mei,"%"]]]
+  ].map(([t,n,items])=>[t,n,items.filter(Boolean)]).filter(g=>g[2].length);
+  const worker=P.profile.worker||"", first=titleCase(worker.includes(",")?worker.split(",")[1]:worker.split(" ")[0]).trim();
+  const company=/witte\s+y\s+sola/i.test(P.profile.company||"")?"WYS":titleCase((P.profile.company||"").replace(/,?\s*S\.?A\.?U?\.?$|,?\s*S\.?L\.?U?\.?$/i,""));
+  let html=`<p class="note" style="margin:0 0 4px">He leído tu nómina de <b>${MONTHS[P.month]} ${P.year}</b>. Estos son los números básicos de tu sueldo: revísalos y pulsa <b>Guardar</b>. Si alguno cambia más adelante, lo cambias en Ajustes → Salario.</p>`;
+  html+=`<div class="row2" style="margin-top:6px"><label class="field"><span class="lab">Tu nombre</span><input id="su-name" value="${esc(data.profile.name||first)}"></label>
+    <label class="field"><span class="lab">Empresa</span><input id="su-company" value="${esc(data.profile.company||company)}"></label></div>`;
+  groups.forEach(([t,n,items])=>{
+    html+=`<span class="lab" style="margin-top:14px;font-weight:700;color:var(--ink)">${t}</span>`;
+    html+=items.map(([id,lab,v,u])=>`<label class="field" style="margin:6px 0"><span class="lab">${esc(lab)}</span><div class="inp"><input id="su-${id}" type="number" inputmode="decimal" step="any" value="${v??""}"><span class="unit">${u}</span></div></label>`).join("");
+    html+=`<p class="note" style="margin:0 0 4px">${n}</p>`;
+  });
+  if(otros.length){
+    html+=`<span class="lab" style="margin-top:14px;font-weight:700;color:var(--ink)">Otros conceptos de tu nómina</span>
+      <p class="note" style="margin:0 0 6px">Marca los que cobras todos los meses. Los puntuales (atrasos, una paga…) déjalos sin marcar.</p>`
+      +otros.map((x,i)=>`<label style="display:flex;align-items:center;gap:10px;padding:6px 0;font-size:.9rem"><input type="checkbox" id="su-o${i}" style="width:auto;min-height:0">${esc(x.name)} · ${x.amount.toLocaleString("es-ES",{minimumFractionDigits:2})} €</label>`).join("");
+  }
+  html+=`<div class="warnbox" style="color:var(--ink);border-color:var(--line);background:var(--surface2);margin-top:14px">
+    ✅ <b>Ahora solo te queda marcar tus turnos</b> en el calendario: mañanas, tardes, noches, sábados, progresivas, vacaciones…
+    ${progs.length?`<br><br>⭐ Tu nómina trae <b>${esc(progs.map(x=>x.name).join(", "))}</b>: márcala en el calendario de ${MONTHS[pv.getMonth()]} y en Ajustes → Progresivas indica por cuál vas.`:""}</div>`;
+  openEdit("Tu nómina en la app",html,{onSave(){
+    const v=id=>{const el=$("su-"+id);return el?num(el.value):null;}, c=data.cfg;
+    data.profile.name=$("su-name").value.trim()||data.profile.name; data.profile.company=$("su-company").value.trim()||data.profile.company;
+    if(P.profile.since) data.profile.since=P.profile.since; if(P.profile.cat) data.profile.cat=P.profile.cat; if(P.profile.job) data.profile.job=P.profile.job;
+    c.payMode="fixed";
+    if(sb){c.salMode="desglose"; c.salBase=v("base"); if(v("asis")!=null)c.asisPct=v("asis"); if(v("ben")!=null)c.benPct=v("ben");}
+    if(pr){c.prorrata=v("pror"); c.prorrataExtra=true;}
+    if(ic&&v("inc")!=null){c.incentMode="h"; c.incentRate=v("inc");}
+    // fuera los pluses de ejemplo que trae la app de serie
+    c.pluses=c.pluses.filter(p=>!(p.id==="finde"&&p.amount===2)&&!(p.id==="fest"&&p.amount===3));
+    if(pn&&v("noct")!=null){let p=c.pluses.find(p=>p.unit==="turno"&&p.shifts.some(id=>shiftById(id)?.night));
+      if(!p){p={id:"noct",name:"Nocturnidad",unit:"turno",days:[0,1,2,3,4,5,6],fest:false,shifts:data.shifts.filter(s=>s.night).map(s=>s.id)};c.pluses.push(p);} p.amount=v("noct");}
+    if(sa&&v("sat")!=null){let p=c.pluses.find(p=>p.days.includes(6)&&!p.days.includes(1));
+      if(!p){p={id:"sat",days:[6],fest:false,shifts:data.shifts.filter(s=>!s.night).map(s=>s.id)};c.pluses.push(p);}
+      Object.assign(p,{name:titleCase(sa.name).replace(/Sabado/,"Sábado"),unit:"turno",amount:v("sat")});}
+    if(v("irpf")!=null) c.irpf=v("irpf");
+    ["cc","dfp","mei"].forEach(k=>{if(v(k)!=null) c.ret[k]=v(k);});
+    if(progs.length) c.prog.enabled=true;
+    otros.forEach((x,i)=>{if($("su-o"+i).checked&&!c.conceptos.some(k=>k.name===x.name)) c.conceptos.push({name:x.name,amount:x.amount});});
+    // la propia nómina queda guardada en el historial de Comparar
+    data.nominas[mes]={dev:P.dev,liq:P.liq,ss:P.ss,irpf:P.irpf,noches:P.noches,incent:P.incent,
+      pdf:{concepts:P.concepts,ret:P.ret,retAmt:P.retAmt,irpfPct:P.irpfPct,irpf:P.irpf,ss:P.ss,month:P.month,year:P.year}};
+    data.prefs.onboarded=true; save(); applyTheme();
+    setTimeout(()=>{toast("¡Listo! Ahora marca tus turnos"); onDone&&onDone();},250);
+  }});
+}
+$("s-pdf").onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=""; if(!f) return;
+  const t=$("s-pdf-txt"), o=t.textContent; t.textContent="Leyendo la nómina…";
+  try{ const P=await readPayslip(f); setupFromPayslip(P,()=>{ if(curPage==="salario") renderSalario(); }); }
+  catch(err){ toast(err.message==="pdfjs"?"No se pudo cargar el lector de PDF. ¿Tienes internet?":"No he podido leer esta nómina."); }
+  t.textContent=o;
+};
 const N_FIELDS={"n-deveng":"dev","n-liq":"liq","n-ss":"ss","n-irpf":"irpf","n-noches":"noches","n-incent":"incent"};
 function initCompare(){
   if(!$("n-mes").value){
@@ -2640,6 +2733,17 @@ function maybeWelcome(){
     $("w-mode-note").textContent=wm==="simple"?"Calendario, lo que cobras este mes y tus pluses. Puedes cambiarlo en Ajustes."
       :"Además: estadísticas, comparar con el recibo, bolsa de flexibilidad, convenio, cambios de sueldo y atrasos.";});
   const done=()=>{data.profile.name=$("w-name").value.trim()||data.profile.name;data.prefs.mode=wm;data.prefs.onboarded=true;save();applyTheme();closeModal("welcome");};
+  // primera opción: configurar con una nómina en PDF
+  $("w-pdf").onchange=async e=>{
+    const f=e.target.files[0]; e.target.value=""; if(!f) return;
+    const t=$("w-pdf-txt"), o=t.textContent; t.textContent="Leyendo tu nómina…";
+    try{
+      const P=await readPayslip(f);
+      data.prefs.mode=wm; data.profile.name=$("w-name").value.trim()||data.profile.name;
+      closeModal("welcome"); setupFromPayslip(P,()=>go("cal"));
+    }catch(err){ toast(err.message==="pdfjs"?"No se pudo cargar el lector de PDF. ¿Tienes internet?":"No he podido leer esta nómina. Configúrala a mano."); }
+    t.textContent=o;
+  };
   $("w-skip").onclick=()=>{done();renderView();};
   $("w-go").onclick=()=>{done();go("set");openPage("salario");};
 }

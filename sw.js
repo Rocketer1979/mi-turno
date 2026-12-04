@@ -1,6 +1,6 @@
 // Service worker: guarda la app en caché para que funcione sin conexión.
 // Sube la versión cada vez que cambies index.html para que los móviles se actualicen.
-const CACHE = "miturno-v3.19.0";
+const CACHE = "miturno-v3.20.0";
 const ASSETS = [
   "./",
   "./index.html",
@@ -46,6 +46,11 @@ self.addEventListener("fetch", e => {
         .catch(() => caches.match("./index.html"))
     );
   } else {
-    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+    // el lector de PDF (vendor/) no se descarga al instalar: se guarda la primera vez que se usa
+    const lazy = e.request.url.includes("/vendor/");
+    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request).then(res => {
+      if (lazy && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+      return res;
+    })));
   }
 });

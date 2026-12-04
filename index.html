@@ -498,7 +498,11 @@ html[data-mode="simple"] .pro{display:none !important;}
     <div id="sub-cmp" class="hidden">
       <div class="card">
         <h2>Datos de tu nómina</h2>
-        <p class="sub">Copia las cifras del recibo y la app busca descuadres.</p>
+        <p class="sub">Carga el PDF de tu nómina y la app la revisa línea a línea. O copia las cifras a mano.</p>
+        <label class="btn" style="margin:0 0 12px;cursor:pointer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg>
+          <span id="pdfBtnTxt">Cargar nómina (PDF)</span><input type="file" id="pdfFile" accept="application/pdf,.pdf" class="hidden">
+        </label>
         <label class="field"><span class="lab">Mes de la nómina</span><input id="n-mes" type="month"></label>
         <div class="row2">
           <label class="field"><span class="lab">Total devengado</span><div class="inp"><input id="n-deveng" type="number" inputmode="decimal" step="0.01"><span class="unit">€</span></div></label>
@@ -1015,7 +1019,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.19";
+const VERSION="3.20";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1797,6 +1801,171 @@ function renderProgList(){
 }
 
 // ---- Comparar ----
+// ---- Importar la nómina en PDF: se lee dentro del móvil con pdf.js (vendor/, se carga solo al usarlo) ----
+let pdfjsReady=null, pendingPdf=null;
+function loadPdfJs(){
+  if(pdfjsReady) return pdfjsReady;
+  pdfjsReady=new Promise((res,rej)=>{const s=document.createElement("script"); s.src="vendor/pdf.min.js";
+    s.onload=()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc="vendor/pdf.worker.min.js"; res(window.pdfjsLib);};
+    s.onerror=()=>{pdfjsReady=null; rej(new Error("pdfjs"));}; document.head.appendChild(s);});
+  return pdfjsReady;
+}
+// Texto del PDF en filas: se juntan los trozos que están a la misma altura y se ordenan de izquierda a derecha
+async function pdfLines(file){
+  const lib=await loadPdfJs(), doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise, lines=[];
+  for(let p=1;p<=doc.numPages;p++){
+    const items=(await (await doc.getPage(p)).getTextContent()).items.filter(i=>i.str&&i.str.trim()), rows=[];
+    items.forEach(i=>{const y=i.transform[5]; let r=rows.find(r=>Math.abs(r.y-y)<=2.5); if(!r) rows.push(r={y,its:[]}); r.its.push({x:i.transform[4],s:i.str.trim()});});
+    rows.sort((a,b)=>b.y-a.y).forEach(r=>lines.push(r.its.sort((a,b)=>a.x-b.x).map(i=>i.s).join(" ")));
+  }
+  return lines;
+}
+const MES_PDF={enero:0,gener:0,febrero:1,febrer:1,marzo:2,"març":2,marc:2,abril:3,mayo:4,maig:4,junio:5,juny:5,julio:6,juliol:6,
+  agosto:7,agost:7,septiembre:8,setiembre:8,setembre:8,octubre:9,noviembre:10,novembre:10,diciembre:11,desembre:11};
+const NUMRX=/-?\d{1,3}(?:\.\d{3})*,\d+/g, pnum=s=>parseFloat(s.replace(/\./g,"").replace(",","."));
+// Lee un recibo con el formato de nómina habitual (Concepto · Unidades · Valor base · Devengado · A deducir)
+function parsePayslip(lines){
+  const P={concepts:[],ded:[],ret:{},retAmt:{},month:null,year:null,irpfPct:null,irpfBase:null,liq:null};
+  const per=lines.join("\n").match(/Del\s+\d+\s+al\s+\d+\s+de\s+([a-zà-úç]+)\s+de\s+([\d.]+)/i);
+  if(per){P.month=MES_PDF[per[1].toLowerCase()]??null; P.year=+per[2].replace(/\./g,"");}
+  let inT=false;
+  lines.forEach(ln=>{
+    if(/^Concepto\b/i.test(ln)){inT=true;return;}
+    if(/Total\s+Devengado|Aportaci[oó]n/i.test(ln)) inT=false;
+    const nums=(ln.match(NUMRX)||[]).map(pnum), name=ln.replace(NUMRX,"").replace(/\s+/g," ").trim();
+    if(inT&&nums.length&&/[a-zá-ú]/i.test(name)){
+      if(/^Descuento|^Retenci/i.test(name)){P.ded.push({name,nums}); if(/IRPF/i.test(name)&&nums.length>=3){P.irpfPct=nums[0];P.irpfBase=nums[1];}}
+      else P.concepts.push({name,units:nums.length>=3?nums[0]:null,price:nums.length>=3?nums[1]:null,amount:nums[nums.length-1]});
+    }
+    // cotizaciones del trabajador (tabla de abajo): base · % · aportación, a partir del nombre de la línea
+    [["cc",/Contingencias\s+Comunes/i],["dfp",/Desempleo/i],["mei",/Cotizaci[oó]n\s+Adicional\s+MEI|\bMEI\b/i]].forEach(([k,rx])=>{
+      const at=ln.search(rx); if(at<0) return; const n=(ln.slice(at).match(NUMRX)||[]).map(pnum); if(n.length>=3&&P.ret[k]==null){P.ret[k]=n[1];P.retAmt[k]=n[2];}});
+    if(/Total\s+L[ií]quido/i.test(ln)&&nums.length) P.liq=nums[nums.length-1];
+  });
+  const sum=a=>r2(a.reduce((s,x)=>s+x,0)), last=d=>d?d.nums[d.nums.length-1]:null;
+  P.dev=sum(P.concepts.filter(c=>!/prorrata/i.test(c.name)).map(c=>c.amount));
+  P.ss=last(P.ded.find(d=>/Seg/i.test(d.name))); P.irpf=last(P.ded.find(d=>/IRPF/i.test(d.name)));
+  const dedT=sum(P.ded.map(last)); if(P.liq==null||Math.abs(P.liq-(P.dev-dedT))>0.05) P.liq=r2(P.dev-dedT);
+  P.noches=(P.concepts.find(c=>/nocturn/i.test(c.name))||{}).units??null;
+  P.incent=(P.concepts.find(c=>/^incentivo$/i.test(c.name))||{}).amount??null;
+  return P;
+}
+$("pdfFile").onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=""; if(!f) return;
+  const t=$("pdfBtnTxt"), old=t.textContent; t.textContent="Leyendo la nómina…";
+  try{
+    const P=parsePayslip(await pdfLines(f));
+    if(P.month==null||!P.concepts.length) throw new Error("formato");
+    const mes=ym(P.year,P.month); pendingPdf={mes,P};
+    $("n-mes").value=mes;
+    const v={"n-deveng":P.dev,"n-liq":P.liq,"n-ss":P.ss,"n-irpf":P.irpf,"n-noches":P.noches,"n-incent":P.incent};
+    for(const id in v) $(id).value=v[id]??"";
+    buzz(15); toast(`Nómina de ${MONTHS[P.month]} leída`); runCompare(true);
+  }catch(err){
+    toast(err.message==="pdfjs"?"No se pudo cargar el lector de PDF. ¿Tienes internet?":"No he podido leer esta nómina. Copia las cifras a mano.");
+  }
+  t.textContent=old;
+};
+// Revisión línea a línea del recibo contra lo que calcula la app, con el motivo de cada descuadre y cómo corregirlo
+function pdfCheck(r,P){
+  const c=data.cfg, cc=r.c, rows=[], fixes=[], prevMes=MONTHS[r.prevM];
+  const fc=rx=>P.concepts.find(x=>rx.test(x.name)), same=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.02;
+  const add=(lab,rec,app,why,fix,kind)=>{const ok=same(rec,app)&&!why; rows.push({lab,rec,app,ok,why,kind,fi:fix?fixes.push(fix)-1:-1});};
+  const KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
+  // sueldo fijo
+  const sb=fc(KNOWN[0]);
+  if(sb){
+    if(cc.salMode==="desglose"&&cc.payMode!=="hourly") add("Salario base",sb.amount,r.fx.lines[0][2],null,
+      same(sb.amount,cc.salBase)?null:{label:`Usar ${eur(sb.amount)} de salario base`,fn:()=>{c.salBase=sb.amount;}},"app");
+    else add("Salario base",sb.amount,null,"Tu app tiene el sueldo como un total. Pásalo a «Como en el recibo» para revisarlo línea a línea.",
+      {label:"Pasar a «Como en el recibo»",fn:()=>{c.payMode="fixed";c.salMode="desglose";c.salBase=sb.amount;}},"app");
+    [["Asistencia",KNOWN[1],"asisPct"],["Beneficios",KNOWN[2],"benPct"]].forEach(([lab,rx,k])=>{
+      const x=fc(rx); if(!x) return; const pct=r2(x.amount/sb.amount*100), appV=cc.salMode==="desglose"?r2(sb.amount*(cc[k]||0)/100):null;
+      if(appV==null) add(lab,x.amount,null,"Se revisa cuando pases el sueldo a «Como en el recibo».",null,"dep");
+      else add(lab,x.amount,appV,null,same(x.amount,appV)?null:{label:`Usar ${pct.toLocaleString("es-ES")} %`,fn:()=>{c[k]=pct;}},"app");});
+  }
+  // plus nocturno: unidades = noches del mes que se paga; valor base = precio por noche
+  const pn=fc(KNOWN[3]);
+  if(pn){
+    const pl=c.pluses.find(p=>p.unit==="turno"&&p.shifts.some(id=>shiftById(id)?.night));
+    const appV=pl?r2(r.plusBy[pl.id]||0):0;
+    let why=null, fix=null, kind="app";
+    if(pn.units!=null&&pn.units!==r.paidNights){why=`El recibo paga ${pn.units} noches y en tu calendario${c.delay.pluses?` de ${prevMes}`:""} hay ${r.paidNights}. Revisa el calendario; si están bien marcadas, reclama la diferencia.`;kind="cal";}
+    else if(pl&&pn.price!=null&&!same(pn.price,pl.amount)){fix={label:`Usar ${eur(pn.price)} por noche`,fn:()=>{pl.amount=pn.price;}};}
+    else if(!pl){fix={label:`Crear nocturnidad a ${eur(pn.price)} por noche`,fn:()=>{c.pluses.push({id:"noct",name:"Nocturnidad",unit:"turno",amount:pn.price,days:[0,1,2,3,4,5,6],fest:false,shifts:data.shifts.filter(s=>s.night).map(s=>s.id)});}};}
+    add(`Plus nocturno (${pn.units??"?"})`,pn.amount,appV,why,fix,kind);
+  }
+  // incentivo por horas
+  const ic=fc(KNOWN[4]);
+  if(ic){
+    let why=null, fix=null, kind="app";
+    if(ic.units!=null&&cc.incentMode==="h"&&!same(ic.units,r.incHours)){why=`El recibo cuenta ${fmtH(ic.units)} y tu calendario ${fmtH(r.incHours)} (turnos de lunes a viernes). Revisa los turnos de ${MONTHS[r.c.delay.incent?r.prevM:P.month]}.`;kind="cal";}
+    else if(ic.price!=null&&!same(ic.price,cc.incentRate)) fix={label:`Usar ${ic.price.toLocaleString("es-ES")} €/h`,fn:()=>{c.incentMode="h";c.incentRate=ic.price;}};
+    add(`Incentivo (${ic.units!=null?fmtH(ic.units):"?"})`,ic.amount,r2(r.incentivo),why,fix,kind);
+  }
+  // incentivo / plus de sábado
+  const sa=fc(KNOWN[5]);
+  if(sa){
+    const pl=c.pluses.find(p=>p.days.includes(6)&&!p.days.includes(1)), appV=pl?r2(r.plusBy[pl.id]||0):0;
+    const appN=pl&&pl.unit==="turno"&&pl.amount?Math.round(appV/pl.amount):null;
+    let why=null, fix=null, kind="app";
+    if(pl&&pl.unit==="turno"&&sa.units!=null&&appN!==sa.units){why=`El recibo paga ${sa.units} ${sa.units===1?"sábado":"sábados"} y tu calendario${c.delay.pluses?` de ${prevMes}`:""} tiene ${appN}. Recuerda: un sábado progresivo no cobra este plus.`;kind="cal";}
+    else if(!pl||pl.unit!=="turno"||!same(sa.price,pl.amount)) fix={label:`Usar ${eur(sa.price)} por sábado`,fn:()=>{
+      const p=pl||{id:"sat"+Date.now().toString(36),days:[6],fest:false,shifts:data.shifts.filter(s=>!s.night).map(s=>s.id)};
+      Object.assign(p,{name:sa.name,unit:"turno",amount:sa.price}); if(!pl) c.pluses.push(p);}};
+    add(`${sa.name} (${sa.units??"?"})`,sa.amount,appV,why,fix,kind);
+  }
+  // progresivas
+  const prs=P.concepts.filter(x=>KNOWN[6].test(x.name)), recP=r2(prs.reduce((s,x)=>s+x.amount,0));
+  if(prs.length||r.progB){
+    let why=null, kind="cal";
+    if(!same(recP,r.progB)) why=!r.progB?`El recibo paga ${eur(recP)} de progresivas y tu calendario${c.delay.prog?` de ${prevMes}`:""} no tiene ninguna. Márcala en el calendario.`
+      :!recP?`Tu calendario${c.delay.prog?` de ${prevMes}`:""} tiene ${r.progN} progresiva(s) (${eur(r.progB)}) y el recibo no las paga. Si las hiciste, reclámalas a la empresa.`
+      :`El precio no coincide: revisa en Ajustes → Progresivas por cuál vas.`;
+    if(!r.progB||!recP) kind=!r.progB?"cal":"empresa";
+    add(prs.map(x=>x.name).join(", ")||"Progresivas",recP,r.progB,why,null,kind);
+  }
+  // prorrata
+  const pr=fc(KNOWN[7]);
+  if(pr) add("Prorrata de pagas",pr.amount,cc.prorrata,null,same(pr.amount,cc.prorrata)?null:{label:`Usar ${eur(pr.amount)}`,fn:()=>{c.prorrata=pr.amount;}},"app");
+  // conceptos del recibo que la app no tiene
+  P.concepts.filter(x=>!KNOWN.some(rx=>rx.test(x.name))).forEach(x=>{
+    const known=cc.conceptos.find(k=>(k.name||"").trim().toLowerCase()===x.name.toLowerCase());
+    add(x.name,x.amount,known?known.amount:0,known?null:"Tu app no tiene este concepto. Si lo cobras todos los meses, añádelo; si es puntual (atrasos, una paga…), no hace falta.",
+      known?(same(known.amount,x.amount)?null:{label:`Usar ${eur(x.amount)}`,fn:()=>{known.amount=x.amount;}}):{label:"Añadir como concepto fijo",opt:true,fn:()=>{c.conceptos.push({name:x.name,amount:x.amount});}},"app");
+  });
+  // retenciones: si el % es el mismo, una diferencia solo viene de que el bruto no cuadra (no es otro error)
+  const DEP="Mismo porcentaje: sale distinto solo porque cambia el bruto. Se arregla al cuadrar las líneas de arriba.";
+  if(P.irpfPct!=null){
+    const okPct=same(P.irpfPct,cc.irpf);
+    add(`IRPF (${P.irpfPct.toLocaleString("es-ES")} %)`,P.irpf,r.irpf,okPct&&!same(P.irpf,r.irpf)?DEP:null,
+      okPct?null:{label:`Usar ${P.irpfPct.toLocaleString("es-ES")} %`,fn:()=>{c.irpf=P.irpfPct;}},okPct?"dep":"app");
+  }
+  [["cc","Contingencias comunes"],["dfp","Desempleo y FP"],["mei","MEI"]].forEach(([k,lab])=>{
+    if(P.ret[k]==null) return; const appP=(cc.ret||{})[k]||0, line=r.ssL.find(x=>x[0]===lab), appV=line?line[2]:0, okPct=same(P.ret[k],appP);
+    add(`${lab} (${P.ret[k].toLocaleString("es-ES")} %)`,P.retAmt[k],appV,okPct&&!same(P.retAmt[k],appV)?DEP:null,
+      okPct?null:{label:`Usar ${P.ret[k].toLocaleString("es-ES")} %`,fn:()=>{c.ret[k]=P.ret[k];}},okPct?"dep":"app");
+  });
+  // las líneas "dep" (consecuencia de otra) no cuentan como un error más
+  const bad=rows.filter(x=>!x.ok&&x.kind!=="dep"), nApp=bad.filter(x=>x.fi>=0&&!fixes[x.fi].opt).length;
+  const cls=!bad.length?"ok":"warn", icon={app:"⚙",cal:"📅",empresa:"🏢",dep:"↑"};
+  let html=`<div class="card"><h2>Revisión línea a línea</h2><p class="sub">Tu recibo de ${MONTHS[P.month]} contra lo que calcula la app</p>
+    <div class="verdict ${cls}" style="margin-bottom:10px"><div class="ico">${bad.length?bad.length:"✓"}</div><div>
+    <div class="big">${bad.length?`${bad.length} ${bad.length===1?"línea no cuadra":"líneas no cuadran"}`:"Todas las líneas cuadran"}</div>
+    <div class="muted">${bad.length?`⚙ dato de tu app · 📅 calendario · 🏢 posible error de la empresa`:"Tu nómina coincide con tus turnos y tus tarifas."}</div></div></div>
+    <table class="cmp num-f"><tr><th>Concepto</th><th>Recibo</th><th>App</th><th></th></tr>`;
+  rows.forEach(x=>{
+    html+=`<tr><td>${esc(x.lab)}</td><td>${data.prefs.hide?"••••":(x.rec??0).toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+      <td style="color:var(--muted)">${x.app==null?"—":data.prefs.hide?"••••":x.app.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+      <td class="d" style="color:${x.ok?"var(--ok)":"var(--warn)"}">${x.ok?"✓":icon[x.kind]||"!"}</td></tr>`;
+    if(!x.ok) html+=`<tr><td colspan="4" style="text-align:left;border-top:none;padding-top:0">
+      ${x.why?`<p class="note" style="margin:0 0 6px">${esc(x.why)}</p>`:`<p class="note" style="margin:0 0 6px">Tu app tiene otro valor. Si el del recibo es el correcto, corrígelo; si el de tu app es el bueno, la empresa se ha equivocado: reclama ${eur(Math.abs((x.app||0)-(x.rec||0)))}.</p>`}
+      ${x.fi>=0?`<button class="btn sec" data-fix="${x.fi}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi].label)}</button>`:""}</td></tr>`;
+  });
+  html+=`</table>${nApp>1?`<button class="btn" id="fixAll">Corregir los ${nApp} datos de mi app</button>`:""}
+    <p class="note">Los ✓ cuadran al céntimo. Los 📅 suelen ser un turno sin marcar o un mes de cobro distinto. Si tras revisar todo un 🏢 sigue sin cuadrar, enséñale esta pantalla a la empresa.</p></div>`;
+  return {html,fixes};
+}
 const N_FIELDS={"n-deveng":"dev","n-liq":"liq","n-ss":"ss","n-irpf":"irpf","n-noches":"noches","n-incent":"incent"};
 function initCompare(){
   if(!$("n-mes").value){
@@ -1840,6 +2009,9 @@ function runCompare(store){
   if(!mes){toast("Elige el mes de la nómina");return;}
   const [y,mm]=mes.split("-").map(Number), m=mm-1, rec={};
   for(const id in N_FIELDS) rec[N_FIELDS[id]]=num($(id).value);
+  // lo leído del PDF se guarda con la nómina para poder revisarla línea a línea más tarde
+  const pdf=(pendingPdf&&pendingPdf.mes===mes)?pendingPdf.P:(data.nominas[mes]||{}).pdf;
+  if(pdf) rec.pdf={concepts:pdf.concepts,ret:pdf.ret,retAmt:pdf.retAmt,irpfPct:pdf.irpfPct,irpf:pdf.irpf,ss:pdf.ss,month:pdf.month,year:pdf.year};
   if(store){
     if(Object.values(rec).every(v=>v==null)){toast("Introduce al menos el total devengado");return;}
     data.nominas[mes]=rec; save(); renderHist();
@@ -1894,6 +2066,14 @@ function runCompare(store){
   $("comp-result").innerHTML=html;
   if($("useIrpf")) $("useIrpf").onclick=()=>{data.cfg.irpf=irPct; save(); buzz(12); toast(`IRPF: ${pc(irPct)}`); runCompare(false);};
   if($("useDfp")) $("useDfp").onclick=()=>{data.cfg.ret.dfp=dfpPct; save(); buzz(12); toast(`Desempleo y FP: ${pc(dfpPct)}`); runCompare(false);};
+  // revisión línea a línea (solo si la nómina se cargó en PDF)
+  if(rec.pdf){
+    const chk=pdfCheck(r,rec.pdf), box=document.createElement("div"); box.innerHTML=chk.html;
+    $("comp-result").prepend(box.firstElementChild);
+    const apply=fs=>{fs.forEach(f=>f.fn()); save(); buzz(12); toast(fs.length>1?"Datos corregidos":"Dato corregido"); runCompare(false);};
+    $("comp-result").querySelectorAll("[data-fix]").forEach(b=>b.onclick=()=>apply([chk.fixes[+b.dataset.fix]]));
+    if($("fixAll")) $("fixAll").onclick=()=>apply(chk.fixes.filter(f=>!f.opt));
+  }
   if($("useRateH")) $("useRateH").onclick=()=>{
     if(rateH==null) return;
     data.cfg.incentMode="h"; data.cfg.incentRate=rateH; save(); buzz(12);

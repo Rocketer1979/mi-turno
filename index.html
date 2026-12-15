@@ -713,6 +713,8 @@ html[data-mode="simple"] .pro{display:none !important;}
       <p class="note" style="margin-top:0">Una foto tuya, el logo de WYS o la imagen que quieras. Si no pones nada y tu empresa es WYS, sale su logo.</p>
       <label class="field"><span class="lab">Tu nombre</span><input id="pf-in-name" maxlength="40" placeholder="Ej. Joan" autocomplete="off"></label>
       <label class="field"><span class="lab">Empresa</span><input id="pf-in-company" maxlength="60" placeholder="Ej. WYS" autocomplete="off"></label>
+      <label class="field"><span class="lab">Fecha de alta (antigüedad en tu nómina)</span><input id="pf-in-since" type="date"></label>
+      <p class="note" style="margin-top:0">Sirve para calcular tu primera paga extra si entraste a mitad del periodo.</p>
       <p class="note">Aparece en la app y en las imágenes que compartas del calendario.</p>
     </div>
   </div>
@@ -781,6 +783,8 @@ html[data-mode="simple"] .pro{display:none !important;}
         <span>La prorrata se cobra en las pagas extra<small>Aparece en el bruto pero no llega en el líquido del mes</small></span>
         <label class="switch"><input type="checkbox" id="c-prorrataExtra"><span class="slider"></span></label>
       </div>
+      <label class="field" style="margin-top:12px"><span class="lab">Complemento de pagas (por paga entera)</span><div class="inp"><input id="c-pcomp" type="number" inputmode="decimal" step="0.01"><span class="unit">€</span></div></label>
+      <p class="note" style="margin-top:0">En tu recibo de paga sale como «Complemento Gratific Extra» (WYS: 6,35 €/día × 30 = 190,50 €). Vacío = la app lo deduce de la prorrata.</p>
       <span class="lab" style="margin-top:14px">Pagas del año</span>
       <div id="pagaList"></div>
       <button class="btn ghost" id="addPaga">+ Añadir paga (beneficios, etc.)</button>
@@ -1042,7 +1046,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.23";
+const VERSION="3.24";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1106,7 +1110,9 @@ function defCfg(){return {
   // qué se cobra a mes vencido (en la nómina del mes siguiente al de los turnos)
   delay:{pluses:true,extra:true,prog:true,incent:false},
   // pagas extra: importe vacío = automático (prorrata × 6)
-  pagas:[{id:"pv",name:"Paga de verano",month:5,amount:null},{id:"pn",name:"Paga de Navidad",month:11,amount:null}],
+  // from: día en que empieza su año de devengo (Navidad WYS: del 23/12 al 22/12; verano supuesto igual, del 23/06)
+  pagas:[{id:"pv",name:"Paga de verano",month:5,amount:null,from:"06-23"},{id:"pn",name:"Paga de Navidad",month:11,amount:null,from:"12-23"}],
+  pagaComp:null,                     // complemento de pagas (WYS "Complemento Gratific Extra" 6,35 €/día = 190,50); vacío = se deduce de la prorrata
   convenio:{days:null,hours:null},   // jornada anual del convenio
   salHist:[] };}                      // sueldos anteriores: [{to:"AAAA-MM", fijoMes, hourly, prorrata, incentRate, incentivoEst, ss, irpf, conceptos}]
 
@@ -1144,6 +1150,7 @@ function normalize(d){
   d.cfg.prog={...dc.prog,...(d.cfg.prog||{})};
   d.cfg.delay={...dc.delay,...(d.cfg.delay||{})};
   if(!Array.isArray(d.cfg.pagas)) d.cfg.pagas=dc.pagas;
+  d.cfg.pagas.forEach(p=>{if(p.from===undefined) p.from=p.id==="pn"?"12-23":p.id==="pv"?"06-23":null;});
   d.cfg.convenio={...dc.convenio,...(d.cfg.convenio||{})};
   if(!Array.isArray(d.cfg.salHist)) d.cfg.salHist=[];
   if(!Array.isArray(d.cfg.pluses)) d.cfg.pluses=dc.pluses;
@@ -1270,7 +1277,7 @@ function aggregate(from,to){
 }
 // La nómina del mes (y,m): el fijo es de ese mes; los conceptos "a mes vencido" salen de los turnos del mes anterior
 // ---- Sueldo según la fecha: si en ese mes tenías un sueldo anterior, se usa ese ----
-const SAL_FIELDS=["fijoMes","hourly","prorrata","incentRate","incentivoEst","ss","irpf","conceptos","salMode","salBase","asisPct","benPct","ret"];
+const SAL_FIELDS=["fijoMes","hourly","prorrata","incentRate","incentivoEst","ss","irpf","conceptos","salMode","salBase","asisPct","benPct","ret","pagaComp"];
 const r2=v=>Math.round((v||0)*100)/100;
 // Sueldo fijo: líneas como en el recibo (base, asistencia, beneficios) o un total
 function fixedLines(c){
@@ -1308,21 +1315,45 @@ function salFor(y,m){
   return data.cfg.salHist.filter(h=>h.to>=k).sort((a,b)=>a.to<b.to?-1:1)[0]||null;
 }
 function cfgFor(y,m){const h=salFor(y,m); return h?{...data.cfg,...h}:data.cfg;}
-// Importe automático de una paga extra: salario base + beneficios + conceptos marcados "entra en paga"
-// (sin sueldo desglosado: prorrata × 6). Si la prorrata se cobra cada mes, las pagas automáticas ya están cobradas.
-function pagaAuto(c){
-  if(!c.prorrataExtra) return 0;
-  if(c.salMode!=="desglose") return (c.prorrata||0)*6;
-  const f=fixedLines(c);
-  return r2(f.base+f.ben+c.conceptos.filter(x=>x.paga).reduce((s,x)=>s+(x.amount||0),0));
+// Paga extra entera (WYS, comprobado con el recibo de Navidad 2026): salario base + beneficios + complemento de pagas
+// (+ conceptos marcados "entra en paga"). Sin complemento escrito se deduce de la prorrata: prorrata × 6 − base − beneficios.
+// Sin sueldo desglosado: prorrata × 6. Si la prorrata se cobra cada mes, las pagas ya están cobradas.
+function pagaComp(c){
+  if(c.pagaComp!=null) return c.pagaComp;
+  const f=fixedLines(c); return Math.max(0,r2((c.prorrata||0)*6-f.base-f.ben));
 }
-// Pagas del mes m: se cobran APARTE de la nómina, con su propio IRPF y sin Seguridad Social
-function pagasFor(c,m){
+function pagaFull(c){
+  if(!c.prorrataExtra) return 0;
+  if(c.salMode!=="desglose") return r2((c.prorrata||0)*6);
+  const f=fixedLines(c);
+  return r2(f.base+f.ben+pagaComp(c)+c.conceptos.filter(x=>x.paga).reduce((s,x)=>s+(x.amount||0),0));
+}
+// Fecha de alta del perfil (acepta "29/06/2026" o "2026-06-29")
+function sinceDate(){
+  const s=data.profile.since; if(!s) return null;
+  const a=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/), b=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return a?new Date(+a[3],+a[2]-1,+a[1]):b?new Date(+b[1],+b[2]-1,+b[3]):null;
+}
+// Días en año comercial (meses de 30 días), como hace la nómina: del 29/06 al 22/12 = 174
+const days360=(a,b)=>(b.getFullYear()-a.getFullYear())*360+(b.getMonth()-a.getMonth())*30+(Math.min(b.getDate(),30)-Math.min(a.getDate(),30))+1;
+// Parte de la paga que te toca: el año de devengo acaba el día antes de "from" (p. ej. del 23/12 al 22/12); si entraste a mitad, proporcional
+function pagaFactor(p,y){
+  const [fm,fd]=(p.from||"").split("-").map(Number), since=sinceDate();
+  if(!fm||!since) return {f:1,days:360};
+  const end=new Date(y,fm-1,fd-1), start=new Date(y-1,fm-1,fd);
+  if(since<=start) return {f:1,days:360};
+  if(since>end) return {f:0,days:0};
+  const d=days360(since,end); return {f:d/360,days:d};
+}
+// Pagas del mes m del año y: se cobran APARTE de la nómina, con su propio IRPF y sin Seguridad Social
+function pagasFor(c,m,y){
   return c.pagas.filter(p=>p.month===m).map(p=>{
-    const amount=p.amount!=null?p.amount:pagaAuto(c), irpfPct=p.irpf??c.irpf??0, ir=r2(amount*irpfPct/100);
-    return {name:p.name,auto:p.amount==null,amount,irpfPct,ir,net:r2(amount-ir)};
+    const fac=p.amount!=null?{f:1,days:360}:pagaFactor(p,y);
+    const amount=p.amount!=null?p.amount:r2(pagaFull(c)*fac.f), irpfPct=p.irpf??c.irpf??0, ir=r2(amount*irpfPct/100);
+    return {name:p.name,auto:p.amount==null,amount,irpfPct,ir,net:r2(amount-ir),days:fac.days,partial:fac.f<1};
   }).filter(p=>p.amount);
 }
+const pagaAuto=c=>pagaFull(c);
 function computeMonth(y,m,incentivoOverride){
   const c=cfgFor(y,m), d=c.delay, a=aggregate(new Date(y,m,1),new Date(y,m+1,0));
   const anyDelay=d.pluses||d.extra||d.prog||d.incent;
@@ -1340,7 +1371,7 @@ function computeMonth(y,m,incentivoOverride){
   const extraH=extraSrc.extraH, extraB=(c.extraPrice||0)*extraH;
   const plus=plusSrc.plus, progB=progSrc.progB;
   // pagas extra: aparte de la nómina (no suman al bruto del mes)
-  const pagas=pagasFor(c,m), pagaB=pagas.reduce((s,p)=>s+p.amount,0), pagaNet=pagas.reduce((s,p)=>s+p.net,0);
+  const pagas=pagasFor(c,m,y), pagaB=pagas.reduce((s,p)=>s+p.amount,0), pagaNet=pagas.reduce((s,p)=>s+p.net,0);
   // bolsa de flexibilidad: días hechos que la empresa paga (si tienen precio), a mes vencido como las horas extra
   const flexN=(extraSrc.abs.flexr||0), flexB=r2(flexN*(c.flexPrice||0));
   const atrasos=atrasosFor(y,m), atrB=atrasos.reduce((s,x)=>s+x.amount,0);
@@ -1802,7 +1833,7 @@ function renderCalc(){
   rows.push(["g","Neto en mano","estimado",r.neto]);
   if(r.pagas.length){
     rows.push(["h","🎁 Pagas extra (aparte de la nómina)"]);
-    r.pagas.forEach(p=>rows.push(["l",esc(p.name),`${eur(p.amount)} brutos${p.auto?" (base + beneficios)":""} − IRPF ${pct(p.irpfPct)}`,p.net]));
+    r.pagas.forEach(p=>rows.push(["l",esc(p.name),`${eur(p.amount)} brutos${p.auto?(p.partial?` (${p.days} de 360 días: entraste a mitad del periodo)`:" (base + beneficios + complemento)"):""} − IRPF ${pct(p.irpfPct)}`,p.net]));
     rows.push(["g","Total que cobras este mes","nómina + pagas",r.neto+r.pagaNet]);
   }
   if(r.anyDelay&&r.nextGen) rows.push(["i",`Los extras que generas en ${MONTHS[m]} (${eur(r.nextGen)}) se cobrarán en la nómina de ${MONTHS[(m+1)%12]}.`]);
@@ -1852,8 +1883,15 @@ const NUMRX=/-?\d{1,3}(?:\.\d{3})*,\d+/g, pnum=s=>parseFloat(s.replace(/\./g,"")
 // Lee un recibo con el formato de nómina habitual (Concepto · Unidades · Valor base · Devengado · A deducir)
 function parsePayslip(lines){
   const P={concepts:[],ded:[],ret:{},retAmt:{},month:null,year:null,irpfPct:null,irpfBase:null,liq:null};
-  const per=lines.join("\n").match(/Del\s+\d+\s+al\s+\d+\s+de\s+([a-zà-úç]+)\s+de\s+([\d.]+)/i);
+  const all=lines.join("\n");
+  const per=all.match(/Del\s+\d+\s+al\s+\d+\s+de\s+([a-zà-úç]+)\s+de\s+([\d.]+)/i);
   if(per){P.month=MES_PDF[per[1].toLowerCase()]??null; P.year=+per[2].replace(/\./g,"");}
+  // recibo de paga extra: el periodo abarca meses ("Del 23 de desembre de 2.025 al 22 desembre de 2.026")
+  const pg=all.match(/Del\s+(\d+)\s+de\s+([a-zà-úç]+)\s+de\s+([\d.]+)\s+al\s+(\d+)\s+(?:de\s+)?([a-zà-úç]+)\s+de\s+([\d.]+)/i);
+  if(!per&&pg){
+    P.isPaga=true; P.month=MES_PDF[pg[5].toLowerCase()]??null; P.year=+pg[6].replace(/\./g,"");
+    const m1=MES_PDF[pg[2].toLowerCase()]; P.pagaFrom=m1!=null?`${String(m1+1).padStart(2,"0")}-${String(+pg[1]).padStart(2,"0")}`:null;
+  }
   let inT=false;
   lines.forEach(ln=>{
     if(/^Concepto\b/i.test(ln)){inT=true;return;}
@@ -1887,6 +1925,7 @@ $("pdfFile").onchange=async e=>{
   const t=$("pdfBtnTxt"), old=t.textContent; t.textContent="Leyendo la nómina…";
   try{
     const P=await readPayslip(f);
+    if(P.isPaga){ $("n-mes").value=ym(P.year,P.month); showPagaCheck(P); t.textContent=old; return; }
     const mes=ym(P.year,P.month); pendingPdf={mes,P};
     $("n-mes").value=mes;
     const v={"n-deveng":P.dev,"n-liq":P.liq,"n-ss":P.ss,"n-irpf":P.irpf,"n-noches":P.noches,"n-incent":P.incent};
@@ -1897,6 +1936,39 @@ $("pdfFile").onchange=async e=>{
   }
   t.textContent=old;
 };
+// Recibo de paga extra (va aparte): se compara con la paga que calcula la app para ese mes
+function showPagaCheck(P){
+  const c=data.cfg, fixes=[], fc=rx=>P.concepts.find(x=>rx.test(x.name)), same=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.02;
+  const units=(fc(/salario\s+base/i)||{}).units, comp=fc(/complement/i), recSince=P.profile&&P.profile.since;
+  const r=computeMonth(P.year,P.month), app=r.pagas[0]||null, appUnits=app?r2(app.days/12):null;
+  const n2=v=>v==null?"—":data.prefs.hide?"••••":v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const rows=[["Días de paga",units,appUnits],["Bruto",P.dev,app&&app.amount],["IRPF",P.irpf,app&&app.ir],["Líquido",P.liq,app&&app.net]];
+  const notes=[];
+  const sd=sinceDate(), rs=recSince&&recSince.match(/^(\d{2})\/(\d{2})\/(\d{4})$/), recIso=rs?`${rs[3]}-${rs[2]}-${rs[1]}`:null;
+  if(recIso&&(!sd||key(sd.getFullYear(),sd.getMonth(),sd.getDate())!==recIso)){
+    notes.push(`El recibo dice que tu antigüedad es el <b>${recSince}</b> y la app ${sd?"tiene otra fecha":"no la tiene"}: con ella calcula la parte proporcional de la paga.`);
+    fixes.push({label:`Usar fecha de alta ${recSince}`,fn:()=>{data.profile.since=recIso;}});
+  }
+  if(comp&&comp.price!=null&&!same(r2(comp.price*30),pagaComp(c))){
+    notes.push(`«${esc(comp.name)}»: ${comp.price.toLocaleString("es-ES")} €/día × 30 = <b>${eur(r2(comp.price*30))}</b> por paga entera. En la app: ${eur(pagaComp(c))}.`);
+    fixes.push({label:`Usar complemento ${eur(r2(comp.price*30))}`,fn:()=>{c.pagaComp=r2(comp.price*30);}});
+  }
+  if(P.irpfPct!=null&&!same(P.irpfPct,c.irpf)){
+    notes.push(`IRPF de la paga: <b>${P.irpfPct.toLocaleString("es-ES")} %</b> (en la app ${(c.irpf||0).toLocaleString("es-ES")} %).`);
+    fixes.push({label:`Usar IRPF ${P.irpfPct.toLocaleString("es-ES")} %`,fn:()=>{c.irpf=P.irpfPct;}});
+  }
+  const ok=app&&rows.every(([,a,b])=>a==null||same(a,b));
+  $("comp-result").innerHTML=`<div class="card"><h2>🎁 Recibo de paga extra</h2><p class="sub">${MONTHS[P.month]} ${P.year}${P.pagaFrom?` · se genera desde el ${P.pagaFrom.split("-").reverse().join("/")} del año anterior`:""}</p>
+    <div class="verdict ${ok?"ok":"warn"}" style="margin-bottom:10px"><div class="ico">${ok?"✓":"!"}</div><div><div class="big">${ok?"La paga cuadra":app?"La paga no cuadra":"La app no tiene una paga este mes"}</div>
+    <div class="muted">${units!=null&&units<30?`Cobras ${units.toLocaleString("es-ES")} de 30 días: es proporcional porque entraste a mitad del periodo.`:"Paga entera."}</div></div></div>
+    <table class="cmp num-f"><tr><th>Concepto</th><th>Recibo</th><th>App</th><th></th></tr>
+    ${rows.map(([l,a,b])=>`<tr><td>${l}</td><td>${l.startsWith("Días")?(a??"—"):n2(a)}</td><td style="color:var(--muted)">${l.startsWith("Días")?(b??"—"):n2(b)}</td><td class="d" style="color:${same(a,b)?"var(--ok)":"var(--warn)"}">${a==null?"":same(a,b)?"✓":"!"}</td></tr>`).join("")}</table>
+    ${notes.map(x=>`<p class="note" style="margin:8px 0 0">${x}</p>`).join("")}
+    ${fixes.length?`<button class="btn" id="pagaFix">Corregir ${fixes.length===1?"este dato":`los ${fixes.length} datos`}</button>`:""}
+    <p class="note">La paga extra se cobra aparte de la nómina: tiene IRPF pero no Seguridad Social (ya se cotiza cada mes con la prorrata).</p></div>`;
+  if($("pagaFix")) $("pagaFix").onclick=()=>{fixes.forEach(f=>f.fn()); save(); buzz(12); toast("Paga corregida"); showPagaCheck(P);};
+  setTimeout(()=>$("comp-result").scrollIntoView({behavior:"smooth",block:"start"}),50);
+}
 // Revisión línea a línea del recibo contra lo que calcula la app, con el motivo de cada descuadre y cómo corregirlo
 function pdfCheck(r,P){
   const c=data.cfg, cc=r.c, rows=[], fixes=[], prevMes=MONTHS[r.prevM];
@@ -2019,6 +2091,11 @@ function conceptKind(x){
 const titleCase=s=>(s||"").toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase());
 const PDF_KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
 function setupFromPayslip(P,onDone){
+  if(P.isPaga){ // un recibo de paga no trae el sueldo del mes: solo guardamos la fecha de alta y avisamos
+    const s=P.profile&&P.profile.since&&P.profile.since.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if(s){data.profile.since=`${s[3]}-${s[2]}-${s[1]}`; save();}
+    toast("Esto es un recibo de paga extra. Para configurar, carga una nómina mensual."); return;
+  }
   const fc=rx=>P.concepts.find(x=>rx.test(x.name)), mes=ym(P.year,P.month), pv=new Date(P.year,P.month-1,1);
   const sb=fc(PDF_KNOWN[0]), as=fc(PDF_KNOWN[1]), be=fc(PDF_KNOWN[2]), pn=fc(PDF_KNOWN[3]), ic=fc(PDF_KNOWN[4]), sa=fc(PDF_KNOWN[5]), pr=fc(PDF_KNOWN[7]);
   const progs=P.concepts.filter(x=>PDF_KNOWN[6].test(x.name)), otros=P.concepts.filter(x=>!PDF_KNOWN.some(rx=>rx.test(x.name)));
@@ -2060,7 +2137,7 @@ function setupFromPayslip(P,onDone){
   openEdit("Tu nómina en la app",html,{onMount(){otros.forEach((x,i)=>chipToggle($("su-ot"+i),false));},onSave(){
     const v=id=>{const el=$("su-"+id);return el?num(el.value):null;}, c=data.cfg;
     data.profile.name=$("su-name").value.trim()||data.profile.name; data.profile.company=$("su-company").value.trim()||data.profile.company;
-    if(P.profile.since) data.profile.since=P.profile.since; if(P.profile.cat) data.profile.cat=P.profile.cat; if(P.profile.job) data.profile.job=P.profile.job;
+    if(P.profile.since){const s=P.profile.since.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); data.profile.since=s?`${s[3]}-${s[2]}-${s[1]}`:P.profile.since;} if(P.profile.cat) data.profile.cat=P.profile.cat; if(P.profile.job) data.profile.job=P.profile.job;
     c.payMode="fixed";
     if(sb){c.salMode="desglose"; c.salBase=v("base"); if(v("asis")!=null)c.asisPct=v("asis"); if(v("ben")!=null)c.benPct=v("ben");}
     if(pr){c.prorrata=v("pror"); c.prorrataExtra=true;}
@@ -2404,6 +2481,8 @@ function avatarHTML(){
 function renderPerfil(){
   bindText("pf-in-name",()=>data.profile.name,v=>{data.profile.name=v;if(!data.profile.photo)$("pf-photo").innerHTML=avatarHTML();});
   bindText("pf-in-company",()=>data.profile.company,v=>{data.profile.company=v;if(!data.profile.photo)renderPerfilPhoto();});
+  const sd=sinceDate(); $("pf-in-since").value=sd?key(sd.getFullYear(),sd.getMonth(),sd.getDate()):"";
+  $("pf-in-since").onchange=e=>{data.profile.since=e.target.value||null; changed();};
   renderPerfilPhoto();
 }
 function renderPerfilPhoto(){
@@ -2473,6 +2552,8 @@ function renderSalario(){
   inc();
   bindNum("c-prorrata",()=>c.prorrata,v=>{c.prorrata=v;renderPagas(true);});
   bindCheck("c-prorrataExtra",()=>c.prorrataExtra,v=>c.prorrataExtra=v,()=>renderPagas(true));
+  bindNum("c-pcomp",()=>c.pagaComp,v=>{c.pagaComp=v;renderPagas(true);});
+  $("c-pcomp").placeholder=`auto: ${pagaComp({...c,pagaComp:null}).toLocaleString("es-ES",{minimumFractionDigits:2})}`;
   renderPagas(); renderSalHist(); renderPunt();
   bindNum("c-extra",()=>c.extraPrice,v=>c.extraPrice=v);
   ["pluses","extra","prog","incent"].forEach(k=>bindCheck("dl-"+k,()=>c.delay[k],v=>c.delay[k]=v));
@@ -2536,15 +2617,19 @@ function renderPagas(onlyNote){
       <div class="conc" style="grid-template-columns:1fr 1fr 40px;margin:6px 0 0">
         <select data-i="${i}" data-f="month">${MONTHS.map((mn,j)=>`<option value="${j}"${p.month===j?" selected":""}>${cap(mn)}</option>`).join("")}</select>
         <div class="inp"><input data-i="${i}" data-f="amount" type="number" inputmode="decimal" step="0.01" placeholder="auto" value="${p.amount??""}"><span class="unit">€</span></div>
-        <button class="x" data-i="${i}" aria-label="Quitar">×</button></div></div>`).join("");
+        <button class="x" data-i="${i}" aria-label="Quitar">×</button></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:.8rem;color:var(--muted)">Se genera desde el
+        <input data-i="${i}" data-f="from" value="${p.from?p.from.split("-").reverse().join("/"):""}" placeholder="23/12" maxlength="5" style="width:80px;min-height:36px;padding:6px 8px"> hasta el día antes un año después</label></div>`).join("");
     $("pagaList").querySelectorAll("input,select").forEach(el=>el.oninput=el.onchange=()=>{
       const p=c.pagas[+el.dataset.i], f=el.dataset.f;
-      p[f]=f==="amount"?num(el.value):f==="month"?+el.value:el.value.trim(); changed(); renderPagas(true);});
+      if(f==="from"){const x=el.value.match(/^(\d{1,2})\/(\d{1,2})$/); p.from=x?`${x[2].padStart(2,"0")}-${x[1].padStart(2,"0")}`:null;}
+      else p[f]=f==="amount"?num(el.value):f==="month"?+el.value:el.value.trim();
+      changed(); renderPagas(true);});
     $("pagaList").querySelectorAll(".x").forEach(b=>b.onclick=()=>{c.pagas.splice(+b.dataset.i,1);renderPagas();changed();buzz();});
   }
   $("paga-note").textContent=!c.pagas.length?"No tienes pagas extra.":
     !c.prorrataExtra&&auto.length?"Como la prorrata se cobra cada mes, las pagas automáticas no suman nada (ya las cobras repartidas).":
-    auto.length?`Las pagas con importe vacío son automáticas: ${eur(pagaAuto(c))} cada una (${c.salMode==="desglose"?"salario base + beneficios + conceptos marcados":"prorrata × 6"}). Se cobran aparte de la nómina, con IRPF y sin Seguridad Social. Si tu paga es otra cantidad, escríbela.`:
+    auto.length?`Las pagas con importe vacío son automáticas: ${eur(pagaFull(c))} cada una entera (${c.salMode==="desglose"?`salario base + beneficios + complemento ${eur(pagaComp(c))}`:"prorrata × 6"}). Se cobran aparte de la nómina, con IRPF y sin Seguridad Social. Si entraste a mitad del año de una paga, cobras la parte proporcional (pon tu fecha de alta en el Perfil).`:
     "Las pagas con importe escrito se cobran tal cual, aparte de la nómina.";
 }
 $("addPaga").onclick=()=>{data.cfg.pagas.push({id:"pg"+Date.now().toString(36),name:"Paga de beneficios",month:2,amount:null});renderPagas();changed();buzz();};

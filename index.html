@@ -608,6 +608,18 @@ html[data-mode="simple"] .pro{display:none !important;}
     <div class="section-title">Mi nómina</div>
     <div class="card list" id="cfgList"></div>
 
+    <div class="section-title">Calendario del año</div>
+    <div class="card list">
+      <button class="listbtn" id="calImpBtn">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5L12 18l2.5-2.5"/></svg></span>
+        <span class="t">Cargar calendario anual<small>Pega el código de tu calendario y se marca el año entero</small></span>
+      </button>
+      <button class="listbtn" id="calExpBtn">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 18v-5M9.5 15.5L12 13l2.5 2.5"/></svg></span>
+        <span class="t">Enviar mi calendario<small>A un compañero de tu mismo grupo y turno</small></span>
+      </button>
+    </div>
+
     <div class="section-title">Compañeros</div>
     <div class="card list">
       <button class="listbtn" id="inviteBtn">
@@ -1046,7 +1058,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.24";
+const VERSION="3.25";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1688,7 +1700,7 @@ function ask(title,msg,ok="Aceptar",danger=false){
 }
 let editHandlers={};
 function openEdit(title,html,{onSave,onDelete,onMount}={}){
-  $("edit-title").textContent=title; $("edit-body").innerHTML=html; $("edit-save").classList.remove("hidden");
+  $("edit-title").textContent=title; $("edit-body").innerHTML=html; $("edit-save").classList.remove("hidden"); $("edit-save").textContent="Guardar";
   $("edit-del").classList.toggle("hidden",!onDelete);
   editHandlers={onSave,onDelete};
   onMount&&onMount();
@@ -2801,6 +2813,89 @@ $("qrBtn").onclick=()=>{buzz();openModal("qrModal");};
 $("qr-close").onclick=()=>closeModal("qrModal");
 $("qrModal").onclick=e=>{if(e.target.id==="qrModal")closeModal("qrModal");};
 
+// ---- Calendario anual por código ----
+// "2027:" + un grupo por mes separado por "/", un carácter por día:
+// letra = turno (por su código o la inicial del nombre: M, T, N…), cifra = tarde corta de esas horas,
+// V vacaciones, F festivo, C cierre de empresa, . descanso
+function calShift(ch){
+  return data.shifts.find(s=>s.id.toUpperCase()===ch)||data.shifts.find(s=>(s.name||"").toUpperCase().startsWith(ch))||null;
+}
+function parseCalCode(code){
+  const m=String(code||"").replace(/\s+/g,"").match(/^(\d{4}):([A-Za-z0-9.\/]+)$/); if(!m) return null;
+  const y=+m[1], months=m[2].split("/"); if(months.length!==12) return null;
+  for(let i=0;i<12;i++) if(months[i].length!==new Date(y,i+1,0).getDate()) return {y,bad:i};
+  return {y,months};
+}
+async function importCal(code){
+  const P=parseCalCode(code);
+  if(!P){ toast("Ese código no es un calendario válido"); return false; }
+  if(P.bad!=null){ toast(`El mes de ${MONTHS[P.bad]} no tiene los días correctos`); return false; }
+  const tarde=calShift("T"), miss=new Set(); let nT=0,nV=0;
+  const plan={};
+  P.months.forEach((s,mi)=>[...s].forEach((ch,di)=>{
+    const k=key(P.y,mi,di+1), C=ch.toUpperCase();
+    if(C==="."){plan[k]={a:"libre"};}
+    else if(C==="V"){plan[k]={a:"vac"};nV++;}
+    else if(C==="F"){plan[k]={a:"libre",fest:true};}
+    else if(C==="C"){plan[k]={a:"libre",note:"Cierre de empresa"};}
+    else if(/\d/.test(C)){ if(!tarde){miss.add("T");return;} plan[k]={t:tarde.id,less:Math.max(0,(+tarde.hours||8)-(+C))}; nT++; }
+    else { const s=calShift(C); if(!s){miss.add(C);return;} plan[k]={t:s.id}; nT++; }
+  }));
+  if(miss.size){ toast(`Te falta el turno «${[...miss].join(", ")}» en Ajustes → Turnos`); return false; }
+  const had=Object.keys(data.days).filter(k=>k.startsWith(P.y+"-")&&(data.days[k].t||data.days[k].a)).length;
+  if(!await ask(`¿Cargar el calendario de ${P.y}?`,`${nT} turnos y ${nV} días de vacaciones.`+
+    (had?` Ya tienes ${had} días marcados en ${P.y}: se cambiarán por los del calendario (tus progresivas, horas extra y notas se mantienen en los días que sigan siendo de trabajo).`:"")+
+    ` Luego puedes cambiar cualquier día tocándolo.`,"Cargar")) return false;
+  for(const k in plan){
+    const old=data.days[k]||{}, nw=plan[k], keep={};
+    if(nw.t){ ["prog","extra","note"].forEach(f=>{if(old[f]!=null&&old[f]!=="")keep[f]=old[f];}); }
+    else if(old.note&&!nw.note) keep.note=old.note;
+    data.days[k]={...keep,...nw};
+  }
+  const hoy=new Date(); save(); cur=hoy.getFullYear()===P.y?new Date(P.y,hoy.getMonth(),1):new Date(P.y,0,1); go("cal"); renderView(); buzz(15); toast(`Calendario de ${P.y} cargado`);
+  return true;
+}
+function calCode(y){
+  const ch=r=>{
+    if(!r) return ".";
+    if(r.t){ const s=shiftById(r.t); if(!s) return ".";
+      if(r.less&&s===calShift("T")){ const h=(+s.hours||8)-r.less; if(h>0&&h<10) return String(h); }
+      return s.id.length===1?s.id.toUpperCase():(s.name||"?")[0].toUpperCase(); }
+    if(r.a==="vac") return "V";
+    if(r.note==="Cierre de empresa") return "C";
+    if(r.fest) return "F";
+    return ".";
+  };
+  const ms=[]; for(let m=0;m<12;m++){ let s=""; for(let d=1;d<=new Date(y,m+1,0).getDate();d++) s+=ch(data.days[key(y,m,d)]); ms.push(s); }
+  return `${y}:${ms.join("/")}`;
+}
+$("calImpBtn").onclick=()=>{
+  openEdit("Cargar calendario anual",`<p class="note" style="margin:0 0 8px">Pega aquí el código del calendario (te lo puede enviar un compañero de tu grupo con <i>Enviar mi calendario</i>). Si te han mandado un <b>enlace</b>, ábrelo y se carga solo.</p>
+    <textarea id="cal-code" rows="6" placeholder="2027:......NN...TTTTT/…" style="width:100%;font-family:monospace;font-size:.78rem;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea>
+    <p class="note">Cada día es una letra: M mañana, T tarde, N noche, una cifra = tarde corta de esas horas, V vacaciones, F festivo, C cierre, punto = descanso.</p>`,
+    {onSave(){ const v=$("cal-code").value; const P=parseCalCode(v);
+      if(!P){toast("Ese código no es un calendario válido");return false;}
+      if(P.bad!=null){toast(`El mes de ${MONTHS[P.bad]} no tiene los días correctos`);return false;}
+      setTimeout(()=>importCal(v),250); }});
+  $("edit-save").textContent="Cargar";
+};
+$("calExpBtn").onclick=async()=>{
+  const y=cur.getFullYear(), code=calCode(y), n=(code.match(/[A-Z0-9]/g)||[]).length-4;
+  if(!Object.keys(data.days).some(k=>k.startsWith(y+"-"))){ toast(`No tienes días marcados en ${y}`); return; }
+  const url=`${location.origin}${location.pathname}?cal=${encodeURIComponent(code).replace(/%3A/g,":").replace(/%2F/g,"/")}`;
+  const txt=`Mi calendario de ${y} para Mi Turno. Abre este enlace y se carga solo:\n${url}`;
+  if(navigator.share){ try{ await navigator.share({title:`Calendario ${y}`,text:txt}); return; }catch(e){ if(e.name==="AbortError") return; } }
+  try{ await navigator.clipboard.writeText(txt); toast("Enlace copiado: pégalo en WhatsApp"); }catch(e){ toast("No se ha podido copiar"); }
+};
+// Enlace con ?cal=…: se ofrece cargar ese calendario al abrir la app
+function calFromUrl(){
+  const q=new URLSearchParams(location.search).get("cal"); if(!q) return false;
+  history.replaceState(null,"",location.pathname);
+  const nuevo=!data.prefs.onboarded; // quien abre la app por primera vez con el enlace también ve la bienvenida
+  setTimeout(async()=>{ await importCal(q); if(nuevo) maybeWelcome(true); },400);
+  return true;
+}
+
 // ---- Compartir configuración / copias ----
 $("shareTplBtn").onclick=()=>{
   // sin historial de sueldos: es personal
@@ -2856,9 +2951,9 @@ $("resetBtn").onclick=async()=>{
 };
 
 // ---- Bienvenida ----
-function maybeWelcome(){
-  if(data.prefs.onboarded) return;
-  if(Object.keys(data.days).length){data.prefs.onboarded=true;save();return;}
+function maybeWelcome(force){
+  if(data.prefs.onboarded&&!force) return;
+  if(!force&&Object.keys(data.days).length){data.prefs.onboarded=true;save();return;}
   $("w-name").value=data.profile.name; openModal("welcome");
   let wm="simple";
   document.querySelectorAll("#w-mode button").forEach(b=>b.onclick=()=>{wm=b.dataset.md;buzz();
@@ -2946,7 +3041,7 @@ $("hideOnOpen").checked=!!data.prefs.hideOnOpen;
 $("hideOnOpen").onchange=e=>{data.prefs.hideOnOpen=e.target.checked;save();buzz();
   toast(e.target.checked?"Las cantidades saldrán ocultas al abrir":"Las cantidades saldrán visibles al abrir");};
 go("cal");
-maybeWelcome();
+if(!calFromUrl()) maybeWelcome();
 </script>
 </body>
 </html>

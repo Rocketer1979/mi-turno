@@ -1058,7 +1058,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.25";
+const VERSION="3.26";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -2820,10 +2820,19 @@ $("qrModal").onclick=e=>{if(e.target.id==="qrModal")closeModal("qrModal");};
 function calShift(ch){
   return data.shifts.find(s=>s.id.toUpperCase()===ch)||data.shifts.find(s=>(s.name||"").toUpperCase().startsWith(ch))||null;
 }
+// Acepta el código solo o el enlace entero (pegado de WhatsApp, con texto alrededor, con "…" en vez de "..." o sin el último punto)
 function parseCalCode(code){
-  const m=String(code||"").replace(/\s+/g,"").match(/^(\d{4}):([A-Za-z0-9.\/]+)$/); if(!m) return null;
-  const y=+m[1], months=m[2].split("/"); if(months.length!==12) return null;
-  for(let i=0;i<12;i++) if(months[i].length!==new Date(y,i+1,0).getDate()) return {y,bad:i};
+  let s=String(code||""); try{ s=decodeURIComponent(s); }catch(e){}
+  s=s.replace(/…/g,"...").replace(/\s+/g,"");
+  const m=s.match(/(\d{4}):([A-Za-z0-9.\-_\/]+)/); if(!m) return null;
+  const y=+m[1], months=m[2].replace(/\/+$/,"").split("/"); if(months.length!==12) return null;
+  for(let i=0;i<12;i++){
+    const n=new Date(y,i+1,0).getDate();
+    months[i]=months[i].replace(/[-_]/g,".");
+    // al final del enlace los móviles quitan los puntos (descansos) finales: se rellenan
+    if(i===11&&months[i].length<n) months[i]=months[i].padEnd(n,".");
+    if(months[i].length!==n) return {y,bad:i};
+  }
   return {y,months};
 }
 async function importCal(code){
@@ -2857,22 +2866,22 @@ async function importCal(code){
 }
 function calCode(y){
   const ch=r=>{
-    if(!r) return ".";
-    if(r.t){ const s=shiftById(r.t); if(!s) return ".";
+    if(!r) return "-";
+    if(r.t){ const s=shiftById(r.t); if(!s) return "-";
       if(r.less&&s===calShift("T")){ const h=(+s.hours||8)-r.less; if(h>0&&h<10) return String(h); }
       return s.id.length===1?s.id.toUpperCase():(s.name||"?")[0].toUpperCase(); }
     if(r.a==="vac") return "V";
     if(r.note==="Cierre de empresa") return "C";
     if(r.fest) return "F";
-    return ".";
+    return "-";
   };
   const ms=[]; for(let m=0;m<12;m++){ let s=""; for(let d=1;d<=new Date(y,m+1,0).getDate();d++) s+=ch(data.days[key(y,m,d)]); ms.push(s); }
   return `${y}:${ms.join("/")}`;
 }
 $("calImpBtn").onclick=()=>{
   openEdit("Cargar calendario anual",`<p class="note" style="margin:0 0 8px">Pega aquí el código del calendario (te lo puede enviar un compañero de tu grupo con <i>Enviar mi calendario</i>). Si te han mandado un <b>enlace</b>, ábrelo y se carga solo.</p>
-    <textarea id="cal-code" rows="6" placeholder="2027:......NN...TTTTT/…" style="width:100%;font-family:monospace;font-size:.78rem;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea>
-    <p class="note">Cada día es una letra: M mañana, T tarde, N noche, una cifra = tarde corta de esas horas, V vacaciones, F festivo, C cierre, punto = descanso.</p>`,
+    <textarea id="cal-code" rows="6" placeholder="Pega aquí el enlace o el código (2027:…)" style="width:100%;font-family:monospace;font-size:.78rem;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea>
+    <p class="note">Cada día es una letra: M mañana, T tarde, N noche, una cifra = tarde corta de esas horas, V vacaciones, F festivo, C cierre, guion o punto = descanso. También puedes pegar el enlace entero.</p>`,
     {onSave(){ const v=$("cal-code").value; const P=parseCalCode(v);
       if(!P){toast("Ese código no es un calendario válido");return false;}
       if(P.bad!=null){toast(`El mes de ${MONTHS[P.bad]} no tiene los días correctos`);return false;}

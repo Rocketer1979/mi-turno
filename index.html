@@ -781,7 +781,11 @@ html[data-mode="simple"] .pro{display:none !important;}
       <div id="inc-days-wrap">
         <span class="lab" style="margin-top:10px">Qué días cuentan</span>
         <div class="chipsel" id="inc-days"></div>
-        <div class="togglerow" style="padding-bottom:0">
+        <div class="togglerow">
+          <span>Contar todos los laborables<small>Se cobra cada día laborable del mes menos los festivos, aunque libres o estés de vacaciones. Marca en el calendario los festivos de tu comunidad.</small></span>
+          <label class="switch"><input type="checkbox" id="inc-lab"><span class="slider"></span></label>
+        </div>
+        <div class="togglerow" id="inc-noprog-row" style="padding-bottom:0">
           <span>Las progresivas no cuentan<small>Los turnos marcados como progresiva no suman horas de incentivo</small></span>
           <label class="switch"><input type="checkbox" id="inc-noprog"><span class="slider"></span></label>
         </div>
@@ -1058,7 +1062,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.27";
+const VERSION="3.28";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1108,6 +1112,7 @@ function defCfg(){return {
   salMode:"desglose", salBase:1250, asisPct:10, benPct:10,
   incentMode:"h", incentRate:2.76, incentivoEst:0, // incentivo: por hora trabajada, por día trabajado o fijo
   incentDays:[1,2,3,4,5], incentNoProg:true,         // qué días cuentan para el incentivo (WYS: de lunes a viernes, sin progresivas)
+  incentLab:false,                                     // true = se pagan todos los laborables del mes sin festivos, trabajes o no (WYS: nóminas oct-dic 2026)
   plusNoProg:true,                                     // los días progresivos no cobran pluses (solo el precio de la progresiva)
   prorrata:250, prorrataExtra:true, conceptos:[],
   ss:6.55, irpf:15, extraPrice:15,
@@ -1315,7 +1320,7 @@ function atrasosFor(y,m){
     let amt=0,n=0; const [fy,fm]=h.retroFrom.split("-").map(Number);
     for(let d=new Date(fy,fm-1,1);d<pay;d.setMonth(d.getMonth()+1)){
       const a=aggregate(new Date(d.getFullYear(),d.getMonth(),1),new Date(d.getFullYear(),d.getMonth()+1,0));
-      amt+=fixDiff+rateDiff*a.incH; n++;
+      amt+=fixDiff+rateDiff*(nw.incentLab?labDays(d.getFullYear(),d.getMonth())*8:a.incH); n++;
     }
     if(n&&amt) out.push({from:h.retroFrom,months:n,amount:r2(amt)});
   });
@@ -1366,6 +1371,11 @@ function pagasFor(c,m,y){
   }).filter(p=>p.amount);
 }
 const pagaAuto=c=>pagaFull(c);
+// Días laborables del mes: los días que cuentan para el incentivo menos los festivos
+function labDays(y,m){
+  let n=0; for(let d=1;d<=new Date(y,m+1,0).getDate();d++) if(data.cfg.incentDays.includes(new Date(y,m,d).getDay())&&!isFest(key(y,m,d))) n++;
+  return n;
+}
 function computeMonth(y,m,incentivoOverride){
   const c=cfgFor(y,m), d=c.delay, a=aggregate(new Date(y,m,1),new Date(y,m+1,0));
   const anyDelay=d.pluses||d.extra||d.prog||d.incent;
@@ -1377,7 +1387,8 @@ function computeMonth(y,m,incentivoOverride){
   const conc=c.conceptos.reduce((s,x)=>s+(x.amount||0),0);
   const prorrata=c.prorrata||0;
   // incentivo: según las horas o días trabajados del calendario, o fijo; si se da el del recibo, manda ese
-  const incHours=incSrc.incH, incDias=incSrc.incD;
+  const labN=c.incentLab?(d.incent?labDays(prevY,prevM):labDays(y,m)):0;
+  const incHours=c.incentLab?labN*8:incSrc.incH, incDias=c.incentLab?labN:incSrc.incD;
   const incCalc=c.incentMode==="h"?(c.incentRate||0)*incHours:c.incentMode==="d"?(c.incentRate||0)*incDias:(c.incentivoEst||0);
   const incentivo=(incentivoOverride!=null)?incentivoOverride:incCalc;
   const extraH=extraSrc.extraH, extraB=(c.extraPrice||0)*extraH;
@@ -1418,6 +1429,7 @@ function incentDesc(r){
   const c=r.c, rate=c.incentRate==null?"sin precio":eur(c.incentRate);
   const src=c.delay.incent?` en ${MONTHS[r.prevM]}`:"";
   const dias=c.incentDays.length===7?"":` (${incentDaysTxt(c)}${c.incentNoProg?", sin progresivas":""})`;
+  if(c.incentLab&&c.incentMode!=="fixed") return `${r.incDias} laborables sin festivos${src}${c.incentMode==="h"?` = ${fmtH(r.incHours)}`:""} × ${rate}`;
   if(c.incentMode==="h") return `${fmtH(r.incHours)} trabajadas${src}${dias} × ${rate}`;
   if(c.incentMode==="d") return `${r.incDias} días trabajados${src}${dias} × ${rate}`;
   return "importe fijo estimado";
@@ -1985,8 +1997,8 @@ function showPagaCheck(P){
 // Pluses propios del sábado (6) o del domingo (0): los que no se cobran también entre semana
 const weekendPluses=dow=>data.cfg.pluses.filter(p=>p.days.includes(dow)&&!p.days.includes(1));
 // Turnos de ese día de la semana que cobran plus en un mes, y cuánto suman
-function dayPlusSum(y,m,dow){
-  const ids=weekendPluses(dow).map(p=>p.id), out={n:0,v:0};
+function dayPlusSum(y,m,dow,only){
+  const ids=only||weekendPluses(dow).map(p=>p.id), out={n:0,v:0};
   for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
     const i=dayInfo(key(y,m,d)); if(!i||i.dow!==dow||i.prog) continue;
     const mine=ids.filter(id=>i.plusBy[id]!=null); if(ids.length&&!mine.length) continue;
@@ -1997,7 +2009,7 @@ function dayPlusSum(y,m,dow){
 // Deja un solo plus "por turno" para ese día de la semana (y lo quita de los pluses de fin de semana genéricos)
 function setDayPlus(dow,name,amount){
   const c=data.cfg, own=weekendPluses(dow).filter(p=>p.days.length===1), nm=titleCase(name).replace(/Sabado/,"Sábado");
-  const shifts=own.length?[...new Set(own.flatMap(p=>p.shifts))]:data.shifts.filter(s=>dow===0||!s.night).map(s=>s.id);
+  const shifts=[...new Set([...data.shifts.filter(s=>dow===0||!s.night).map(s=>s.id),...own.flatMap(p=>p.shifts)])];
   const id=own[0]?.id||(dow===6?"sat":"dom")+Date.now().toString(36);
   c.pluses=c.pluses.filter(p=>!own.includes(p));
   weekendPluses(dow).forEach(p=>{p.days=p.days.filter(d=>d!==dow);});
@@ -2036,22 +2048,35 @@ function pdfCheck(r,P){
   const ic=fc(KNOWN[4]);
   if(ic){
     let why=null, fix=null, kind="app";
-    if(ic.units!=null&&cc.incentMode==="h"&&!same(ic.units,r.incHours)){why=`El recibo cuenta ${fmtH(ic.units)} y tu calendario ${fmtH(r.incHours)} (turnos de lunes a viernes). Revisa los turnos de ${MONTHS[r.c.delay.incent?r.prevM:P.month]}.`;kind="cal";}
+    const labH=(c.delay.incent?labDays(r.prevY,r.prevM):labDays(P.year,P.month))*8;
+    if(ic.units!=null&&cc.incentMode==="h"&&!cc.incentLab&&!same(ic.units,r.incHours)&&same(ic.units,labH)){
+      fix={label:`Contar los ${labH/8} laborables del mes`,fn:()=>{c.incentLab=true;if(ic.price!=null)c.incentRate=ic.price;}};}
+    else if(ic.units!=null&&cc.incentMode==="h"&&cc.incentLab&&!same(ic.units,r.incHours)){why=`El recibo cuenta ${fmtH(ic.units)} y el mes tiene ${r.incDias} laborables (${fmtH(r.incHours)}). Revisa que los festivos estén marcados en el calendario.`;kind="cal";}
+    else if(ic.units!=null&&cc.incentMode==="h"&&!same(ic.units,r.incHours)){why=`El recibo cuenta ${fmtH(ic.units)} y tu calendario ${fmtH(r.incHours)} (turnos de lunes a viernes). Revisa los turnos de ${MONTHS[r.c.delay.incent?r.prevM:P.month]}.`;kind="cal";}
     else if(ic.price!=null&&!same(ic.price,cc.incentRate)) fix={label:`Usar ${ic.price.toLocaleString("es-ES")} €/h`,fn:()=>{c.incentMode="h";c.incentRate=ic.price;}};
     add(`Incentivo (${ic.units!=null?fmtH(ic.units):"?"})`,ic.amount,r2(r.incentivo),why,fix,kind);
   }
   // incentivo / plus de sábado y de domingo: un importe por turno de ese día de la semana
+  // (puede haber varias líneas y varios precios: sábado mañana, sábado tarde…)
   [[6,KNOWN[5],"sábado"],[0,KNOWN[8],"domingo"]].forEach(([dow,rx,dn])=>{
-    const x=fc(rx); if(!x) return;
-    const sum=dayPlusSum(c.delay.pluses?r.prevY:P.year,c.delay.pluses?r.prevM:P.month,dow), pls=weekendPluses(dow);
-    const suelto=[...c.conceptos,...(data.puntuales[ym(P.year,P.month)]||[])].some(k=>rx.test(k.src||k.name||""));
-    const okPrice=pls.length===1&&!suelto&&pls[0].unit==="turno"&&(x.price==null||same(x.price,pls[0].amount));
-    let why=null, fix=null, kind="app";
-    if(!okPrice&&x.price!=null) fix={label:`Usar ${eur(x.price)} por ${dn}`,fn:()=>{setDayPlus(dow,x.name,x.price);
-      const l=data.puntuales[ym(P.year,P.month)]; if(l) data.puntuales[ym(P.year,P.month)]=l.filter(k=>!rx.test(k.src||k.name||""));
-      c.conceptos=c.conceptos.filter(k=>!rx.test(k.src||k.name||""));}};
-    else if(x.units!=null&&sum.n!==x.units){why=`El recibo paga ${x.units} ${x.units===1?dn:dn+"s"} y tu calendario${c.delay.pluses?` de ${prevMes}`:""} tiene ${sum.n}. Recuerda: un ${dn} progresivo no cobra este plus.`;kind="cal";}
-    add(`${x.name} (${x.units??"?"})`,x.amount,sum.v,why,fix,kind);
+    const xs=P.concepts.filter(k=>rx.test(k.name)); if(!xs.length) return;
+    const sy=c.delay.pluses?r.prevY:P.year, sm=c.delay.pluses?r.prevM:P.month, pls=weekendPluses(dow), mesK=ym(P.year,P.month);
+    const suelto=[...c.conceptos,...(data.puntuales[mesK]||[])].some(k=>rx.test(k.src||k.name||""));
+    const limpia=()=>{c.conceptos=c.conceptos.filter(k=>!rx.test(k.src||k.name||"")); if(data.puntuales[mesK]) data.puntuales[mesK]=data.puntuales[mesK].filter(k=>!rx.test(k.src||k.name||""));};
+    const porTurno=pls.length&&pls.every(p=>p.unit==="turno"&&p.days.length===1), hit=(p,x)=>x.price==null||same(p.amount,x.price);
+    // pluses trabajados ese mes cuyo precio no sale en ninguna línea del recibo
+    const libres=porTurno?pls.filter(p=>!xs.some(x=>hit(p,x))&&dayPlusSum(sy,sm,dow,[p.id]).n):[];
+    xs.forEach((x,xi)=>{
+      const mios=porTurno?pls.filter(p=>hit(p,x)):[], sum=dayPlusSum(sy,sm,dow,mios.length?mios.map(p=>p.id):null);
+      let why=null, fix=null, kind="app", appV=sum.v;
+      const falta=!sum.n||!mios.length;
+      if(falta&&libres.length&&pls.length>1&&x.price!=null){
+        const p=libres.shift(); appV=dayPlusSum(sy,sm,dow,[p.id]).v;
+        fix={label:`Usar ${eur(x.price)} en «${p.name}»`,fn:()=>{p.amount=x.price;limpia();}};
+      } else if((!mios.length||suelto)&&x.price!=null&&xi===0) fix={label:`Usar ${eur(x.price)} por ${dn}`,fn:()=>{setDayPlus(dow,x.name,x.price);limpia();}};
+      else if(x.units!=null&&sum.n!==x.units){why=`El recibo paga ${x.units} ${x.units===1?dn:dn+"s"} a ${eur(x.price)} y tu calendario${c.delay.pluses?` de ${prevMes}`:""} tiene ${sum.n}. Recuerda: un ${dn} progresivo no cobra este plus.`;kind="cal";}
+      add(`${x.name} (${x.units??"?"})`,x.amount,appV,why,fix,kind);
+    });
   });
   // progresivas
   const prs=P.concepts.filter(x=>KNOWN[6].test(x.name)), recP=r2(prs.reduce((s,x)=>s+x.amount,0));
@@ -2139,7 +2164,7 @@ function setupFromPayslip(P,onDone){
   const groups=[
     ["Tu sueldo fijo","Solo cambia si te suben el sueldo o cambia el convenio. Entonces: Ajustes → Salario → «Me han cambiado el sueldo».",
       [sb&&["base","Salario base",sb.amount,"€"],as&&["asis","Asistencia",pct(as),"%"],be&&["ben","Beneficios",pct(be),"%"],pr&&["pror","Prorrata de pagas",pr.amount,"€"]]],
-    ["Incentivo","Precio por hora trabajada de lunes a viernes. Las horas las saca la app de tus turnos.",[ic&&["inc","Precio por hora",ic.price,"€/h"]]],
+    ["Incentivo","Precio por hora, de lunes a viernes. Si tu recibo paga todos los laborables del mes, la app los cuenta así.",[ic&&["inc","Precio por hora",ic.price,"€/h"]]],
     ["Pluses","Se cobran en la nómina del mes siguiente. Un día progresivo no cobra pluses.",
       [pn&&["noct","Nocturnidad (por noche)",pn.price,"€"],sa&&["sat",`${sa.name} (por turno)`,sa.price,"€"],dg&&["dom",`${dg.name} (por turno)`,dg.price,"€"]]],
     ["Retenciones","El IRPF lo calcula la empresa y puede cambiar durante el año, así que tu nómina puede variar unos céntimos o unos euros. Cada vez que cargues una nómina, la app te avisará si ha cambiado.",
@@ -2176,7 +2201,8 @@ function setupFromPayslip(P,onDone){
     c.payMode="fixed";
     if(sb){c.salMode="desglose"; c.salBase=v("base"); if(v("asis")!=null)c.asisPct=v("asis"); if(v("ben")!=null)c.benPct=v("ben");}
     if(pr){c.prorrata=v("pror"); c.prorrataExtra=true;}
-    if(ic&&v("inc")!=null){c.incentMode="h"; c.incentRate=v("inc");}
+    if(ic&&v("inc")!=null){c.incentMode="h"; c.incentRate=v("inc");
+      const q=c.delay.incent?new Date(P.year,P.month-1,1):new Date(P.year,P.month,1); if(ic.units!=null&&ic.units===labDays(q.getFullYear(),q.getMonth())*8) c.incentLab=true;}
     // fuera los pluses de ejemplo que trae la app de serie
     c.pluses=c.pluses.filter(p=>!(p.id==="finde"&&p.amount===2)&&!(p.id==="fest"&&p.amount===3));
     if(pn&&v("noct")!=null){let p=c.pluses.find(p=>p.unit==="turno"&&p.days.includes(1)&&p.shifts.some(id=>shiftById(id)?.night));
@@ -2268,7 +2294,7 @@ function runCompare(store){
     rateH=r.incHours?Math.round(rec.incent/r.incHours*10000)/10000:null;
     rateD=Math.round(rec.incent/r.incDias*100)/100;
     html+=`<div class="warnbox" style="color:var(--ink);border-color:var(--line);background:var(--surface2);margin-top:12px">
-      <b>Tu incentivo real:</b> ${eur(rec.incent)} entre ${fmtH(r.incHours)} trabajadas = <b>${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4})+" €/h":"—"}</b>
+      <b>Tu incentivo real:</b> ${eur(rec.incent)} entre ${fmtH(r.incHours)} ${data.cfg.incentLab?"laborables":"trabajadas"} = <b>${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4})+" €/h":"—"}</b>
       (${eur(rateD)} por día, ${r.incDias} días${data.cfg.delay.incent?` de ${MONTHS[r.prevM]}`:""}).
       <button class="btn sec" id="useRateH" style="margin-top:8px">Usar ${rateH!=null?rateH.toLocaleString("es-ES",{maximumFractionDigits:4}):"—"} €/h para calcular</button>
       <p class="note" style="margin:8px 0 0">Si tu empresa paga el incentivo con un mes de retraso, compara con el recibo del mes siguiente al de los turnos.</p></div>`;
@@ -2580,6 +2606,8 @@ function renderSalario(){
     $("inc-days").querySelectorAll("button").forEach(b=>b.onclick=()=>{
       const d=+b.dataset.d; c.incentDays=c.incentDays.includes(d)?c.incentDays.filter(x=>x!==d):[...c.incentDays,d];
       b.classList.toggle("on"); changed(); buzz(5);});
+    $("inc-noprog-row").classList.toggle("hidden",!!c.incentLab);
+    bindCheck("inc-lab",()=>c.incentLab,v=>{c.incentLab=v;$("inc-noprog-row").classList.toggle("hidden",v);});
     bindCheck("inc-noprog",()=>c.incentNoProg,v=>c.incentNoProg=v);
   };
   document.querySelectorAll("#incMode button").forEach(b=>b.onclick=()=>{c.incentMode=b.dataset.m;inc();changed();buzz();});

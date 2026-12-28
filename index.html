@@ -1058,7 +1058,7 @@ html[data-mode="simple"] .pro{display:none !important;}
 <script>
 "use strict";
 const STORE_KEY="miturno_v1";
-const VERSION="3.26";
+const VERSION="3.27";
 const MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const DOW_S=["D","L","M","X","J","V","S"];
@@ -1982,11 +1982,33 @@ function showPagaCheck(P){
   setTimeout(()=>$("comp-result").scrollIntoView({behavior:"smooth",block:"start"}),50);
 }
 // Revisión línea a línea del recibo contra lo que calcula la app, con el motivo de cada descuadre y cómo corregirlo
+// Pluses propios del sábado (6) o del domingo (0): los que no se cobran también entre semana
+const weekendPluses=dow=>data.cfg.pluses.filter(p=>p.days.includes(dow)&&!p.days.includes(1));
+// Turnos de ese día de la semana que cobran plus en un mes, y cuánto suman
+function dayPlusSum(y,m,dow){
+  const ids=weekendPluses(dow).map(p=>p.id), out={n:0,v:0};
+  for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
+    const i=dayInfo(key(y,m,d)); if(!i||i.dow!==dow||i.prog) continue;
+    const mine=ids.filter(id=>i.plusBy[id]!=null); if(ids.length&&!mine.length) continue;
+    out.n++; mine.forEach(id=>out.v+=i.plusBy[id]);
+  }
+  out.v=r2(out.v); return out;
+}
+// Deja un solo plus "por turno" para ese día de la semana (y lo quita de los pluses de fin de semana genéricos)
+function setDayPlus(dow,name,amount){
+  const c=data.cfg, own=weekendPluses(dow).filter(p=>p.days.length===1), nm=titleCase(name).replace(/Sabado/,"Sábado");
+  const shifts=own.length?[...new Set(own.flatMap(p=>p.shifts))]:data.shifts.filter(s=>dow===0||!s.night).map(s=>s.id);
+  const id=own[0]?.id||(dow===6?"sat":"dom")+Date.now().toString(36);
+  c.pluses=c.pluses.filter(p=>!own.includes(p));
+  weekendPluses(dow).forEach(p=>{p.days=p.days.filter(d=>d!==dow);});
+  c.pluses=c.pluses.filter(p=>p.days.length||p.fest);
+  c.pluses.push({id,name:nm,unit:"turno",amount,days:[dow],fest:false,shifts});
+}
 function pdfCheck(r,P){
   const c=data.cfg, cc=r.c, rows=[], fixes=[], prevMes=MONTHS[r.prevM];
   const fc=rx=>P.concepts.find(x=>rx.test(x.name)), same=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.02;
   const add=(lab,rec,app,why,fix,kind)=>{const ok=same(rec,app)&&!why; rows.push({lab,rec,app,ok,why,kind,fi:fix?fixes.push(fix)-1:-1});};
-  const KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
+  const KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i,/domingo/i];
   // sueldo fijo
   const sb=fc(KNOWN[0]);
   if(sb){
@@ -2002,7 +2024,7 @@ function pdfCheck(r,P){
   // plus nocturno: unidades = noches del mes que se paga; valor base = precio por noche
   const pn=fc(KNOWN[3]);
   if(pn){
-    const pl=c.pluses.find(p=>p.unit==="turno"&&p.shifts.some(id=>shiftById(id)?.night));
+    const pl=c.pluses.find(p=>p.unit==="turno"&&p.days.includes(1)&&p.shifts.some(id=>shiftById(id)?.night));
     const appV=pl?r2(r.plusBy[pl.id]||0):0;
     let why=null, fix=null, kind="app";
     if(pn.units!=null&&pn.units!==r.paidNights){why=`El recibo paga ${pn.units} noches y en tu calendario${c.delay.pluses?` de ${prevMes}`:""} hay ${r.paidNights}. Revisa el calendario; si están bien marcadas, reclama la diferencia.`;kind="cal";}
@@ -2018,18 +2040,19 @@ function pdfCheck(r,P){
     else if(ic.price!=null&&!same(ic.price,cc.incentRate)) fix={label:`Usar ${ic.price.toLocaleString("es-ES")} €/h`,fn:()=>{c.incentMode="h";c.incentRate=ic.price;}};
     add(`Incentivo (${ic.units!=null?fmtH(ic.units):"?"})`,ic.amount,r2(r.incentivo),why,fix,kind);
   }
-  // incentivo / plus de sábado
-  const sa=fc(KNOWN[5]);
-  if(sa){
-    const pl=c.pluses.find(p=>p.days.includes(6)&&!p.days.includes(1)), appV=pl?r2(r.plusBy[pl.id]||0):0;
-    const appN=pl&&pl.unit==="turno"&&pl.amount?Math.round(appV/pl.amount):null;
+  // incentivo / plus de sábado y de domingo: un importe por turno de ese día de la semana
+  [[6,KNOWN[5],"sábado"],[0,KNOWN[8],"domingo"]].forEach(([dow,rx,dn])=>{
+    const x=fc(rx); if(!x) return;
+    const sum=dayPlusSum(c.delay.pluses?r.prevY:P.year,c.delay.pluses?r.prevM:P.month,dow), pls=weekendPluses(dow);
+    const suelto=[...c.conceptos,...(data.puntuales[ym(P.year,P.month)]||[])].some(k=>rx.test(k.src||k.name||""));
+    const okPrice=pls.length===1&&!suelto&&pls[0].unit==="turno"&&(x.price==null||same(x.price,pls[0].amount));
     let why=null, fix=null, kind="app";
-    if(pl&&pl.unit==="turno"&&sa.units!=null&&appN!==sa.units){why=`El recibo paga ${sa.units} ${sa.units===1?"sábado":"sábados"} y tu calendario${c.delay.pluses?` de ${prevMes}`:""} tiene ${appN}. Recuerda: un sábado progresivo no cobra este plus.`;kind="cal";}
-    else if(!pl||pl.unit!=="turno"||!same(sa.price,pl.amount)) fix={label:`Usar ${eur(sa.price)} por sábado`,fn:()=>{
-      const p=pl||{id:"sat"+Date.now().toString(36),days:[6],fest:false,shifts:data.shifts.filter(s=>!s.night).map(s=>s.id)};
-      Object.assign(p,{name:sa.name,unit:"turno",amount:sa.price}); if(!pl) c.pluses.push(p);}};
-    add(`${sa.name} (${sa.units??"?"})`,sa.amount,appV,why,fix,kind);
-  }
+    if(!okPrice&&x.price!=null) fix={label:`Usar ${eur(x.price)} por ${dn}`,fn:()=>{setDayPlus(dow,x.name,x.price);
+      const l=data.puntuales[ym(P.year,P.month)]; if(l) data.puntuales[ym(P.year,P.month)]=l.filter(k=>!rx.test(k.src||k.name||""));
+      c.conceptos=c.conceptos.filter(k=>!rx.test(k.src||k.name||""));}};
+    else if(x.units!=null&&sum.n!==x.units){why=`El recibo paga ${x.units} ${x.units===1?dn:dn+"s"} y tu calendario${c.delay.pluses?` de ${prevMes}`:""} tiene ${sum.n}. Recuerda: un ${dn} progresivo no cobra este plus.`;kind="cal";}
+    add(`${x.name} (${x.units??"?"})`,x.amount,sum.v,why,fix,kind);
+  });
   // progresivas
   const prs=P.concepts.filter(x=>KNOWN[6].test(x.name)), recP=r2(prs.reduce((s,x)=>s+x.amount,0));
   if(prs.length||r.progB){
@@ -2081,7 +2104,7 @@ function pdfCheck(r,P){
       <td style="color:var(--muted)">${x.app==null?"—":data.prefs.hide?"••••":x.app.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
       <td class="d" style="color:${x.ok?"var(--ok)":"var(--warn)"}">${x.ok?"✓":icon[x.kind]||"!"}</td></tr>`;
     if(!x.ok) html+=`<tr><td colspan="4" style="text-align:left;border-top:none;padding-top:0">
-      ${x.why?`<p class="note" style="margin:0 0 6px">${esc(x.why)}</p>`:`<p class="note" style="margin:0 0 6px">Tu app tiene otro valor. Si el del recibo es el correcto, corrígelo; si el de tu app es el bueno, la empresa se ha equivocado: reclama ${eur(Math.abs((x.app||0)-(x.rec||0)))}.</p>`}
+      ${x.why?`<p class="note" style="margin:0 0 6px">${esc(x.why)}</p>`:`<p class="note" style="margin:0 0 6px">Tu app tiene otro valor. ${(x.rec||0)>(x.app||0)?`El recibo paga ${eur((x.rec||0)-(x.app||0))} más: lo normal es usar el dato del recibo.`:`Si el del recibo es el correcto, corrígelo; si el de tu app es el bueno, la empresa se ha equivocado: reclama ${eur((x.app||0)-(x.rec||0))}.`}</p>`}
       ${x.fi>=0?`<div style="display:flex;gap:6px"><button class="btn sec" data-fix="${x.fi}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi].label)}</button>
       ${x.fi2!=null?`<button class="btn sec" data-fix="${x.fi2}" style="margin:0 0 4px;padding:9px;font-size:.86rem">${esc(fixes[x.fi2].label)}</button>`:""}</div>`:""}</td></tr>`;
   });
@@ -2101,7 +2124,7 @@ function conceptKind(x){
   return x.units==null||x.units===30?"siempre":"punt";
 }
 const titleCase=s=>(s||"").toLowerCase().replace(/(^|[\s-])\S/g,m=>m.toUpperCase());
-const PDF_KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i];
+const PDF_KNOWN=[/salario\s+base/i,/asistencia/i,/beneficios/i,/nocturn/i,/^incentivo$/i,/s[aá]bado/i,/progresiv/i,/prorrata/i,/domingo/i];
 function setupFromPayslip(P,onDone){
   if(P.isPaga){ // un recibo de paga no trae el sueldo del mes: solo guardamos la fecha de alta y avisamos
     const s=P.profile&&P.profile.since&&P.profile.since.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -2109,7 +2132,7 @@ function setupFromPayslip(P,onDone){
     toast("Esto es un recibo de paga extra. Para configurar, carga una nómina mensual."); return;
   }
   const fc=rx=>P.concepts.find(x=>rx.test(x.name)), mes=ym(P.year,P.month), pv=new Date(P.year,P.month-1,1);
-  const sb=fc(PDF_KNOWN[0]), as=fc(PDF_KNOWN[1]), be=fc(PDF_KNOWN[2]), pn=fc(PDF_KNOWN[3]), ic=fc(PDF_KNOWN[4]), sa=fc(PDF_KNOWN[5]), pr=fc(PDF_KNOWN[7]);
+  const sb=fc(PDF_KNOWN[0]), as=fc(PDF_KNOWN[1]), be=fc(PDF_KNOWN[2]), pn=fc(PDF_KNOWN[3]), ic=fc(PDF_KNOWN[4]), sa=fc(PDF_KNOWN[5]), pr=fc(PDF_KNOWN[7]), dg=fc(PDF_KNOWN[8]);
   const progs=P.concepts.filter(x=>PDF_KNOWN[6].test(x.name)), otros=P.concepts.filter(x=>!PDF_KNOWN.some(rx=>rx.test(x.name)));
   const pct=(x)=>x&&sb?r2(x.amount/sb.amount*100):null;
   // [id, etiqueta, valor, unidad]
@@ -2118,7 +2141,7 @@ function setupFromPayslip(P,onDone){
       [sb&&["base","Salario base",sb.amount,"€"],as&&["asis","Asistencia",pct(as),"%"],be&&["ben","Beneficios",pct(be),"%"],pr&&["pror","Prorrata de pagas",pr.amount,"€"]]],
     ["Incentivo","Precio por hora trabajada de lunes a viernes. Las horas las saca la app de tus turnos.",[ic&&["inc","Precio por hora",ic.price,"€/h"]]],
     ["Pluses","Se cobran en la nómina del mes siguiente. Un día progresivo no cobra pluses.",
-      [pn&&["noct","Nocturnidad (por noche)",pn.price,"€"],sa&&["sat",`${sa.name} (por turno)`,sa.price,"€"]]],
+      [pn&&["noct","Nocturnidad (por noche)",pn.price,"€"],sa&&["sat",`${sa.name} (por turno)`,sa.price,"€"],dg&&["dom",`${dg.name} (por turno)`,dg.price,"€"]]],
     ["Retenciones","El IRPF lo calcula la empresa y puede cambiar durante el año, así que tu nómina puede variar unos céntimos o unos euros. Cada vez que cargues una nómina, la app te avisará si ha cambiado.",
       [P.irpfPct!=null&&["irpf","IRPF",P.irpfPct,"%"],P.ret.cc!=null&&["cc","Contingencias comunes",P.ret.cc,"%"],
        P.ret.dfp!=null&&["dfp",`Desempleo y FP${P.ret.dfp>=1.69?" (contrato temporal)":P.ret.dfp<=1.66?" (contrato indefinido)":""}`,P.ret.dfp,"%"],P.ret.mei!=null&&["mei","MEI",P.ret.mei,"%"]]]
@@ -2156,11 +2179,10 @@ function setupFromPayslip(P,onDone){
     if(ic&&v("inc")!=null){c.incentMode="h"; c.incentRate=v("inc");}
     // fuera los pluses de ejemplo que trae la app de serie
     c.pluses=c.pluses.filter(p=>!(p.id==="finde"&&p.amount===2)&&!(p.id==="fest"&&p.amount===3));
-    if(pn&&v("noct")!=null){let p=c.pluses.find(p=>p.unit==="turno"&&p.shifts.some(id=>shiftById(id)?.night));
+    if(pn&&v("noct")!=null){let p=c.pluses.find(p=>p.unit==="turno"&&p.days.includes(1)&&p.shifts.some(id=>shiftById(id)?.night));
       if(!p){p={id:"noct",name:"Nocturnidad",unit:"turno",days:[0,1,2,3,4,5,6],fest:false,shifts:data.shifts.filter(s=>s.night).map(s=>s.id)};c.pluses.push(p);} p.amount=v("noct");}
-    if(sa&&v("sat")!=null){let p=c.pluses.find(p=>p.days.includes(6)&&!p.days.includes(1));
-      if(!p){p={id:"sat",days:[6],fest:false,shifts:data.shifts.filter(s=>!s.night).map(s=>s.id)};c.pluses.push(p);}
-      Object.assign(p,{name:titleCase(sa.name).replace(/Sabado/,"Sábado"),unit:"turno",amount:v("sat")});}
+    if(sa&&v("sat")!=null) setDayPlus(6,sa.name,v("sat"));
+    if(dg&&v("dom")!=null) setDayPlus(0,dg.name,v("dom"));
     if(v("irpf")!=null) c.irpf=v("irpf");
     ["cc","dfp","mei"].forEach(k=>{if(v(k)!=null) c.ret[k]=v(k);});
     if(progs.length) c.prog.enabled=true;
